@@ -779,10 +779,66 @@ async function servirBlob(linha, cache) {
   return new Response(new Uint8Array(linha.dados), { headers: { 'Content-Type': linha.tipo, 'Cache-Control': cache } });
 }
 
+// Cópia prevista apenas na primeira ativação do D1 vazio do novo domínio.
+// O site de origem fornece o backup pelo mesmo link da aba Configurações.
+let inicioRibero;
+async function copiarOrigem(db) {
+  if (await db.prepare("SELECT 1 AS feito FROM config WHERE chave = 'copiaInicial'").first()) return;
+  const origem = 'https://etiquetas.wesleyoriginal31.workers.dev';
+  const ler = async caminho => {
+    const r = await fetch(origem + caminho, { redirect: 'error' });
+    if (!r.ok) throw new Error('A origem não respondeu à cópia: ' + r.status);
+    return r;
+  };
+  const [backup, cfg] = await Promise.all(['/api/backup', '/api/config'].map(async p => (await ler(p)).json()));
+  if (cfg.temPin || backup.versao !== 1 || backup.itens.length !== 707 || backup.postos.length !== 4 ||
+      Object.keys(backup.fotos).length !== 0 || backup.postos.reduce((s, p) => s + p.itens.length, 0) !== 2334) {
+    throw new Error('A cópia foi interrompida por mudança na origem.');
+  }
+  const bc = backup.postos.find(l => l.projeto === 'BC10');
+  if (bc?.itens.length !== 601) throw new Error('Lista BC10 divergente.');
+  const meio = bc.itens.filter(i => !i.posto);
+  if (meio.length) {
+    // Conferência das 43 linhas identificadas na planilha de engenharia fornecida.
+    const codigos = meio.map(i => i.codigo).sort().join('|');
+    const hash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codigos)));
+    if (hash !== 'd98221ad3560c1a441da77ea41e661c54d57a293b5f44eec2c1e340ff9c62d80') throw new Error('Postos pendentes divergentes.');
+    for (const i of meio) i.posto = '½';
+  }
+  const comandos = [
+    db.prepare(`INSERT INTO config (chave,valor) VALUES ('copiaInicial',
+      CASE WHEN EXISTS(SELECT 1 FROM itens) OR EXISTS(SELECT 1 FROM postos_listas)
+        OR EXISTS(SELECT 1 FROM postos_itens) OR EXISTS(SELECT 1 FROM config)
+        OR EXISTS(SELECT 1 FROM arquivos) OR EXISTS(SELECT 1 FROM fotos) THEN NULL ELSE ? END)`)
+      .bind(JSON.stringify(backup.exportadoEm)),
+    ...comandosSubstituirItens(db, backup.itens).slice(1),
+  ];
+  for (const lista of backup.postos) {
+    comandos.push(...comandosSubstituirPostos(db, lista.projeto.toUpperCase(), lista, lista.itens).slice(1));
+  }
+  if (cfg.logoPersonalizado) {
+    const img = new Uint8Array(await (await ler('/logo')).arrayBuffer());
+    const tipo = tipoImagem(img);
+    if (!tipo || img.byteLength > LIMITE_IMAGEM) throw new Error('Logo inválido.');
+    const nome = 'logo-inicial' + tipo.ext;
+    comandos.push(db.prepare('INSERT INTO arquivos (nome, tipo, dados) VALUES (?, ?, ?)').bind(nome, tipo.tipo, img));
+    comandos.push(db.prepare("INSERT INTO config (chave, valor) VALUES ('logo', ?)").bind(JSON.stringify(nome)));
+  }
+  try {
+    await db.batch(comandos);
+  } catch (err) {
+    if (!await db.prepare("SELECT 1 AS feito FROM config WHERE chave = 'copiaInicial'").first()) throw err;
+  }
+}
+
 async function tratar(request, env) {
   const url = new URL(request.url);
   try {
     await garantirEsquema(env.DB);
+    if (url.hostname === 'etiquetas.ribero731.workers.dev') {
+      inicioRibero ??= copiarOrigem(env.DB).catch(err => { inicioRibero = null; throw err; });
+      await inicioRibero;
+    }
     if (url.pathname.startsWith('/api/')) return await rotaApi(request, env, url);
     if (request.method !== 'GET' && request.method !== 'HEAD') throw new ErroHttp(405, 'Método não permitido.');
 
