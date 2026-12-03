@@ -36,15 +36,15 @@ const Catalogo = (() => {
       const projeto = lista.projeto;
       const posicoes = [];
       porModelo.set(projeto, posicoes);
-      for (const e of lista.itens) {
+      for (const [ordem, e] of lista.itens.entries()) {
         const codigo = e.codigo || e.partNumber;
         if (!codigo) continue;
         const posto = e.posto ?? '';
         const rotulo = posto === '½' ? 'P0/meio' : posto !== '' ? 'P' + posto : '';
         const endereco = e.endereco || rotulo;
         const referencia = e.partNumber && e.partNumber !== codigo ? e.partNumber : '';
-        const id = 'pp:' + JSON.stringify([projeto, posto, codigo, endereco]);
-        const i = indexar({ id, projeto, codigo, referencia, descricao: e.descricao || '', posto, endereco, bom: '', planilha: true });
+        const id = 'pp:' + JSON.stringify([projeto, posto, codigo, ordem]);
+        const i = indexar({ id, projeto, codigo, referencia, descricao: e.descricao || '', posto, endereco, ordem, localReal: e.endereco || '', codigoOriginal: e.codigo || '', pnOriginal: e.partNumber || '', bom: '', planilha: true });
         for (const k of [i.sap, i.pn]) {
           if (!k) continue;
           if (!modelosPorMaterial.has(k)) modelosPorMaterial.set(k, new Set());

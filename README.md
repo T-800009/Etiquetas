@@ -62,6 +62,18 @@ Em **Materiais**, a busca também avisa quando há resultados nas planilhas e pe
 A foto é ligada ao **código do material**: se o mesmo código aparece em vários endereços/postos,
 todos usam a mesma foto.
 
+### Localizações e publicação na Ribero
+
+Em **Imprimir**, o botão de lápis altera o endereço da linha, inclusive quando ela só existe na planilha de postos.
+A prévia permite editar a localização e adicionar o material à folha. Em **Posto a posto**, clique em **+ Local**
+ou no endereço da coluna do modelo correspondente. O endereço manual permanece ligado ao modelo, ao posto e ao
+SAP (ou ao Part Number se faltar SAP) nas reimportações. Limpar o endereço deixa o posto como referência na etiqueta.
+Em **Materiais** a edição de endereço afeta apenas a etiqueta daquele cadastro.
+Uma alteração feita por outro operador enquanto o diálogo estiver aberto é informada antes de substituir o endereço.
+
+O ambiente da conta **ribero731** usa `npx wrangler deploy --config wrangler.ribero.jsonc` e seu próprio D1.
+A cópia inicial já foi feita. Os dois bancos são independentes e o site não repete a transferência a cada publicação.
+
 ## Onde o site roda
 
 O site fica hospedado na **Cloudflare**:

@@ -43,6 +43,11 @@ const ESQUEMA = [
     dados BLOB NOT NULL
   )`,
   'CREATE TABLE IF NOT EXISTS tentativas (ip TEXT PRIMARY KEY, inicio INTEGER NOT NULL, falhas INTEGER NOT NULL)',
+  // Endereços manuais sobrevivem à reimportação do mesmo material no mesmo posto.
+  `CREATE TABLE IF NOT EXISTS locacoes (
+    chave TEXT NOT NULL, posto TEXT NOT NULL, material TEXT NOT NULL, endereco TEXT NOT NULL,
+    PRIMARY KEY (chave, posto, material)
+  )`,
   // Aba "Posto a posto": uma lista por projeto (BC22, BC12...), importada da planilha posto a posto.
   `CREATE TABLE IF NOT EXISTS postos_listas (
     chave TEXT PRIMARY KEY,
@@ -462,11 +467,14 @@ function nomeProjeto(valor) {
 async function listasPostos(db) {
   const [{ results: listas }, { results: itens }] = await Promise.all([
     db.prepare('SELECT * FROM postos_listas ORDER BY projeto').all(),
-    db.prepare('SELECT * FROM postos_itens ORDER BY chave, ordem').all(),
+    db.prepare(`SELECT i.*, COALESCE(l.endereco, i.endereco) AS local_atual
+      FROM postos_itens i LEFT JOIN locacoes l ON l.chave = i.chave AND l.posto = i.posto
+      AND l.material = CASE WHEN i.codigo <> '' THEN 'S:' || i.codigo ELSE 'P:' || i.part_number END
+      ORDER BY i.chave, i.ordem`).all(),
   ]);
   const porChave = new Map(listas.map((l) => [l.chave, { projeto: l.projeto, arquivo: l.arquivo, origem: l.origem, importadoEm: l.importado_em, itens: [] }]));
   for (const i of itens) {
-    porChave.get(i.chave)?.itens.push({ posto: i.posto, codigo: i.codigo, partNumber: i.part_number, descricao: i.descricao, endereco: i.endereco, qtde: i.qtde, unidade: i.unidade });
+    porChave.get(i.chave)?.itens.push({ posto: i.posto, codigo: i.codigo, partNumber: i.part_number, descricao: i.descricao, endereco: i.local_atual, qtde: i.qtde, unidade: i.unidade });
   }
   return [...porChave.values()];
 }
@@ -731,6 +739,36 @@ async function rotaApi(request, env, url) {
     return json(configPublica(config, env));
   }
 
+  if (recurso === 'locacoes' && !id && metodo === 'PATCH') {
+    await exigirPin(request, db, config);
+    const dados = await lerJson(request);
+    if (typeof dados?.endereco !== 'string' || typeof dados.anterior !== 'string') {
+      throw new ErroHttp(400, 'Informe a localização atual e a nova.');
+    }
+    const endereco = limparTexto(dados.endereco);
+    if (endereco.length > 80) throw new ErroHttp(400, 'A localização pode ter até 80 caracteres.');
+    let resultado;
+    if (dados.origem === 'cadastro' && dados.id) {
+      resultado = await db.prepare(`UPDATE itens SET endereco = ?, atualizado_em = ?
+        WHERE id = ? AND codigo = ? AND projeto = ? AND endereco = ?`)
+        .bind(endereco, agora, dados.id, dados.codigo, dados.projeto, dados.anterior).run();
+    } else if (dados.origem === 'planilha' && Number.isInteger(dados.ordem) && dados.ordem >= 0) {
+      // Verifica a posição e seu valor anterior na própria gravação. Uma aba antiga nunca
+      // substitui mudanças de outro operador nem edita uma linha trocada na reimportação.
+      const material = dados.codigo ? 'S:' + dados.codigo : 'P:' + dados.partNumber;
+      resultado = await db.prepare(`INSERT INTO locacoes (chave, posto, material, endereco)
+        SELECT i.chave, i.posto, ?, ? FROM postos_itens i
+        LEFT JOIN locacoes l ON l.chave = i.chave AND l.posto = i.posto AND l.material = ?
+        WHERE i.chave = ? AND i.ordem = ? AND i.posto = ? AND i.codigo = ? AND i.part_number = ?
+          AND COALESCE(l.endereco, i.endereco) = ?
+        ON CONFLICT(chave, posto, material) DO UPDATE SET endereco = excluded.endereco`)
+        .bind(material, endereco, material, nomeProjeto(dados.projeto).toUpperCase(), dados.ordem,
+          dados.posto, dados.codigo, dados.partNumber, dados.anterior).run();
+    } else throw new ErroHttp(400, 'Selecione uma posição válida.');
+    if (!resultado.meta.changes) throw new ErroHttp(409, 'A posição mudou. Confira o valor atualizado antes de editar novamente.');
+    return json({ endereco });
+  }
+
   if (recurso === 'postos' && !id && metodo === 'GET') return json({ listas: await listasPostos(db) });
 
   if (recurso === 'postos' && id === 'importar' && metodo === 'POST') {
@@ -759,7 +797,7 @@ async function rotaApi(request, env, url) {
   if (recurso === 'postos' && id && !acao && metodo === 'DELETE') {
     await exigirPin(request, db, config);
     const chave = nomeProjeto(id).toUpperCase();
-    const r = await db.batch([db.prepare('DELETE FROM postos_itens WHERE chave = ?').bind(chave), db.prepare('DELETE FROM postos_listas WHERE chave = ?').bind(chave)]);
+    const r = await db.batch([db.prepare('DELETE FROM postos_itens WHERE chave = ?').bind(chave), db.prepare('DELETE FROM postos_listas WHERE chave = ?').bind(chave), db.prepare('DELETE FROM locacoes WHERE chave = ?').bind(chave)]);
     if (!r[1].meta.changes) throw new ErroHttp(404, 'Lista não encontrada.');
     return json({ ok: true });
   }
@@ -779,66 +817,10 @@ async function servirBlob(linha, cache) {
   return new Response(new Uint8Array(linha.dados), { headers: { 'Content-Type': linha.tipo, 'Cache-Control': cache } });
 }
 
-// Cópia prevista apenas na primeira ativação do D1 vazio do novo domínio.
-// O site de origem fornece o backup pelo mesmo link da aba Configurações.
-let inicioRibero;
-async function copiarOrigem(db) {
-  if (await db.prepare("SELECT 1 AS feito FROM config WHERE chave = 'copiaInicial'").first()) return;
-  const origem = 'https://etiquetas.wesleyoriginal31.workers.dev';
-  const ler = async caminho => {
-    const r = await fetch(origem + caminho, { redirect: 'manual' });
-    if (!r.ok) throw new Error('A origem não respondeu à cópia: ' + r.status);
-    return r;
-  };
-  const [backup, cfg] = await Promise.all(['/api/backup', '/api/config'].map(async p => (await ler(p)).json()));
-  if (cfg.temPin || backup.versao !== 1 || backup.itens.length !== 707 || backup.postos.length !== 4 ||
-      Object.keys(backup.fotos).length !== 0 || backup.postos.reduce((s, p) => s + p.itens.length, 0) !== 2334) {
-    throw new Error('A cópia foi interrompida por mudança na origem.');
-  }
-  const bc = backup.postos.find(l => l.projeto === 'BC10');
-  if (bc?.itens.length !== 601) throw new Error('Lista BC10 divergente.');
-  const meio = bc.itens.filter(i => !i.posto);
-  if (meio.length) {
-    // Conferência das 43 linhas identificadas na planilha de engenharia fornecida.
-    const codigos = meio.map(i => i.codigo).sort().join('|');
-    const hash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(codigos)));
-    if (hash !== 'd98221ad3560c1a441da77ea41e661c54d57a293b5f44eec2c1e340ff9c62d80') throw new Error('Postos pendentes divergentes.');
-    for (const i of meio) i.posto = '½';
-  }
-  const comandos = [
-    db.prepare(`INSERT INTO config (chave,valor) VALUES ('copiaInicial',
-      CASE WHEN EXISTS(SELECT 1 FROM itens) OR EXISTS(SELECT 1 FROM postos_listas)
-        OR EXISTS(SELECT 1 FROM postos_itens) OR EXISTS(SELECT 1 FROM config)
-        OR EXISTS(SELECT 1 FROM arquivos) OR EXISTS(SELECT 1 FROM fotos) THEN NULL ELSE ? END)`)
-      .bind(JSON.stringify(backup.exportadoEm)),
-    ...comandosSubstituirItens(db, backup.itens).slice(1),
-  ];
-  for (const lista of backup.postos) {
-    comandos.push(...comandosSubstituirPostos(db, lista.projeto.toUpperCase(), lista, lista.itens).slice(1));
-  }
-  if (cfg.logoPersonalizado) {
-    const img = new Uint8Array(await (await ler('/logo')).arrayBuffer());
-    const tipo = tipoImagem(img);
-    if (!tipo || img.byteLength > LIMITE_IMAGEM) throw new Error('Logo inválido.');
-    const nome = 'logo-inicial' + tipo.ext;
-    comandos.push(db.prepare('INSERT INTO arquivos (nome, tipo, dados) VALUES (?, ?, ?)').bind(nome, tipo.tipo, img));
-    comandos.push(db.prepare("INSERT INTO config (chave, valor) VALUES ('logo', ?)").bind(JSON.stringify(nome)));
-  }
-  try {
-    await db.batch(comandos);
-  } catch (err) {
-    if (!await db.prepare("SELECT 1 AS feito FROM config WHERE chave = 'copiaInicial'").first()) throw err;
-  }
-}
-
 async function tratar(request, env) {
   const url = new URL(request.url);
   try {
     await garantirEsquema(env.DB);
-    if (url.hostname === 'etiquetas.ribero731.workers.dev') {
-      inicioRibero ??= copiarOrigem(env.DB).catch(err => { inicioRibero = null; throw err; });
-      await inicioRibero;
-    }
     if (url.pathname.startsWith('/api/')) return await rotaApi(request, env, url);
     if (request.method !== 'GET' && request.method !== 'HEAD') throw new ErroHttp(405, 'Método não permitido.');
 
@@ -860,7 +842,7 @@ async function tratar(request, env) {
     return env.ASSETS.fetch(request);
   } catch (err) {
     const status = err instanceof ErroHttp ? err.status : err instanceof URIError ? 400 : 500;
-    if (status === 500) console.error(err.message, err.stack);
+    if (status === 500) console.error(err);
     const mensagem = status === 500 ? 'Erro interno no servidor.' : err.message;
     if (url.pathname.startsWith('/api/')) return json({ erro: mensagem }, status);
     return new Response(mensagem, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });

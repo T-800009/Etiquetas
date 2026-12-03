@@ -213,8 +213,9 @@ const Postos = (() => {
     return `<td class="pp-qtd">${esc(entrada.qtde || '—')}</td>`;
   }
 
-  function celulaEndereco(entrada) {
-    return entrada?.endereco ? `<td class="pp-end"><span class="tag">${esc(entrada.endereco)}</span></td>` : '<td class="pp-end vazio-cel">—</td>';
+  function celulaEndereco(entrada, modelo) {
+    if (!entrada) return '<td class="pp-end vazio-cel">—</td>';
+    return `<td class="pp-end"><button type="button" class="end-link nao-imprimir" data-local-modelo="${esc(modelo)}" data-local-ordem="${entrada.ordem}" title="Editar localização em ${esc(modelo)}">${esc(entrada.endereco || '+ Local')} ${$('#ico-editar').innerHTML}</button><span class="so-impressao">${esc(entrada.endereco || '—')}</span></td>`;
   }
 
   function enderecosDoResultado(material, lado) {
@@ -272,8 +273,8 @@ const Postos = (() => {
               <td class="desc">${esc(m.descricao) || '<span class="sem-sap">—</span>'}</td>
               ${celulaQtde(l.a)}
               ${celulaQtde(l.b)}
-              ${celulaEndereco(l.a)}
-              ${celulaEndereco(l.b)}
+              ${celulaEndereco(l.a, n.novo)}
+              ${celulaEndereco(l.b, n.base)}
               <td class="pp-obs">${esc(onde)}</td>
             </tr>`;
           })
@@ -716,7 +717,11 @@ const Postos = (() => {
 
   // ---- Interface com o app.js ------------------------------------------------------------------
 
-  function iniciar({ itensCadastro, listasMudaram, aoImportar }) {
+  function iniciar({ itensCadastro, listasMudaram, aoImportar, editarLocal }) {
+    $('#pp-tabelas').addEventListener('click', e => {
+      const botao = e.target.closest('[data-local-modelo]');
+      if (botao) editarLocal(botao.dataset.localModelo, Number(botao.dataset.localOrdem));
+    });
     estado.aoImportar = aoImportar;
     estado.itensCadastro = itensCadastro;
     estado.listasMudaram = listasMudaram || (() => {});
@@ -729,12 +734,17 @@ const Postos = (() => {
     carregar().catch((err) => aviso(`Não foi possível carregar as listas posto a posto: ${err.message}`, 'erro'));
   }
 
-  function cadastroMudou() {
+  function cadastroMudou(listas) {
+    if (estado.carregado && listas) {
+      estado.listas = listas;
+      escolherProjetos();
+      recalcular();
+    }
     if (estado.carregado && painelVisivel()) {
       renderTabelas();
       renderVeredito();
     }
   }
 
-  return { iniciar, mostrar, cadastroMudou };
+  return { iniciar, mostrar, cadastroMudou, abrirImportacao };
 })();

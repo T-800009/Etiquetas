@@ -83,6 +83,7 @@
   // Dados
   // ---------------------------------------------------------------------------
 
+  let primeiraCarga = true;
   async function carregar() {
     const [dados, config, postos] = await Promise.all([api('GET', '/api/itens'), api('GET', '/api/config'), api('GET', '/api/postos')]);
     estado.itens = dados.itens;
@@ -95,11 +96,18 @@
     for (const id of estado.marcadosTabela) if (!ids.has(id)) estado.marcadosTabela.delete(id);
     $('.marca-logo').src = config.logo;
     atualizarProjetos();
+    if (primeiraCarga) {
+      primeiraCarga = false;
+      const modelo = new URLSearchParams(location.search).get('modelo');
+      if (estado.catalogo.porModelo.has(modelo)) $('#imp-projeto').value = modelo;
+      atualizarComparacao();
+    }
+    atualizarPostos();
     renderLista();
     agendarFolhas();
     renderTabela();
     renderConfig();
-    Postos.cadastroMudou();
+    Postos.cadastroMudou(estado.postosListas);
   }
 
   function fotoDe(codigo) {
@@ -117,8 +125,10 @@
 
   function limparFiltros(modelo = '', busca = '', soCadastro = false) {
     $('#imp-projeto').value = modelo;
+    $('#imp-posto').value = '*';
     $('#imp-busca').value = busca;
     $('#imp-cadastro').checked = soCadastro;
+    atualizarPostos();
     $('#imp-comparar').value = '';
     $('#imp-situacao').value = 'todos';
     estado.limiteLista = POR_PAGINA;
@@ -196,6 +206,20 @@
     if ($('#imp-situacao').disabled) $('#imp-situacao').value = 'todos';
   }
 
+  function postoDe(i) {
+    if (i.planilha) return i.posto;
+    return PostoAPosto.lerPosto(i.endereco || '', { exigirPrefixo: true }) ?? PostoAPosto.postoDoEndereco(i.endereco) ?? '';
+  }
+  const rotuloPosto = p => p === '½' ? 'P0/meio' : p === '' ? 'Sem posto' : 'P' + p;
+  function atualizarPostos() {
+    const seletor = $('#imp-posto');
+    const antes = seletor.value || (seletor.selectedIndex >= 0 ? '' : '*');
+    const todos = estado.catalogo.listar($('#imp-projeto').value, $('#imp-cadastro').checked);
+    const postos = [...new Set(todos.map(postoDe))].sort(PostoAPosto.compararPostos);
+    seletor.innerHTML = '<option value="*">Todos os postos</option>' + postos.map(p => `<option value="${esc(p)}">${esc(rotuloPosto(p))}</option>`).join('');
+    seletor.value = postos.includes(antes) ? antes : '*';
+  }
+
   function situacaoDoItem(item) {
     const principal = $('#imp-projeto').value;
     const base = $('#imp-comparar').value;
@@ -206,7 +230,9 @@
   function itensDaLista() {
     const situacao = $('#imp-situacao').value;
     const fonte = estado.catalogo.listar($('#imp-projeto').value, $('#imp-cadastro').checked);
-    const itens = Catalogo.buscar(fonte, $('#imp-busca').value).filter((item) => situacao === 'todos' || situacaoDoItem(item) === situacao);
+    const posto = $('#imp-posto').value;
+    const itens = Catalogo.buscar(fonte, $('#imp-busca').value).filter(item =>
+      (posto === '*' || postoDe(item) === posto) && (situacao === 'todos' || situacaoDoItem(item) === situacao));
     return ordenar(itens, $('#imp-ordem').value);
   }
 
@@ -228,6 +254,9 @@
           : '');
     }
     atualizarContador(lista.length);
+    $('#imp-filtro-resumo').textContent = [$('#imp-cadastro').checked ? 'Cadastro' : '', $('#imp-comparar').value,
+      situacao === 'comum' ? 'Comuns' : situacao === 'nao-comum' ? 'Exclusivos' : ''].filter(Boolean).join(' · ');
+    mostrarAmostra(lista.find(i => /^\d{6,}/.test(i.codigo)) || lista[0]);
   }
 
   function htmlItemLista(item) {
@@ -238,10 +267,11 @@
     return `<li class="sel-item${marcado ? ' marcado' : ''}${situacao ? ` ${situacao}` : ''}" data-id="${esc(item.id)}">
       <input type="checkbox" ${marcado ? 'checked' : ''} aria-label="Selecionar ${esc(item.codigo)}">
       <div class="sel-texto">
-        <div class="sel-linha1">${fotoDe(item.codigo) ? '' : '<span class="sem-foto-ponto" title="Sem foto cadastrada"></span>'}<span class="sel-cod">${esc(item.codigo)}</span>${item.endereco ? `<span class="tag">${esc(item.endereco)}</span>` : ''}${rotulo ? `<span class="sel-situacao ${situacao}">${rotulo}</span>` : ''}</div>
-        <div class="sel-desc">${[item.projeto, item.referencia, item.planilha ? 'Posto a posto' : ''].filter(Boolean).map(esc).join(' · ')}</div>
-        <div class="sel-desc">${esc(item.descricao || '—')}</div>
+        <div class="sel-linha1"><span class="sel-cod">${esc(item.codigo)}</span>${item.endereco ? `<span class="tag" title="${esc(item.endereco)}">${esc(item.endereco)}</span>` : ''}${rotulo ? `<span class="sel-situacao ${situacao}">${rotulo}</span>` : ''}</div>
+        <div class="sel-desc" title="${esc(item.descricao)}">${esc(item.descricao || 'Sem descrição')}</div>
+        <div class="sel-desc sel-meta">${[item.projeto, item.planilha && item.localReal ? rotuloPosto(item.posto) : '', item.referencia].filter(Boolean).map(esc).join(' · ')}</div>
       </div>
+      <button type="button" class="editar-local" data-local title="Editar localização" aria-label="Editar localização de ${esc(item.codigo)}">${$('#ico-editar').innerHTML}</button>
       ${marcado ? `<div class="qtd" title="Cópias"><button type="button" data-qtd="-1" aria-label="Menos uma cópia">−</button><input type="number" min="1" max="999" value="${copias}" aria-label="Cópias"><button type="button" data-qtd="1" aria-label="Mais uma cópia">+</button></div>` : ''}
     </li>`;
   }
@@ -275,6 +305,7 @@
     const li = e.target.closest('.sel-item');
     if (!li) return;
     const id = li.dataset.id;
+    if (e.target.closest('[data-local]')) return abrirLocal(estado.catalogo.todos.get(id));
     const botaoQtd = e.target.closest('[data-qtd]');
     if (botaoQtd) {
       const atual = estado.selecao.get(id) || 1;
@@ -297,6 +328,83 @@
     agendarFolhas();
   });
 
+  let amostra = null;
+  function mostrarAmostra(item) {
+    amostra = item;
+    $('#amostra').hidden = !item;
+    $('#amostra-vazia').hidden = !!item;
+    if (!item) return;
+    $('.logo-amostra').src = estado.config.logo;
+    $('#amostra-origem').textContent = item.planilha ? 'Posto a posto · ' + rotuloPosto(item.posto) : 'Cadastro';
+    $('#amostra-projeto').textContent = item.projeto || '';
+    $('#amostra-sap').textContent = item.codigo;
+    $('#amostra-pn').textContent = item.referencia || '';
+    $('#amostra-desc').textContent = item.descricao || '';
+    $('#amostra-local').textContent = item.endereco || '';
+  }
+  $('#amostra-adicionar').addEventListener('click', () => { if (amostra) alternar(amostra.id, true); });
+  $('#amostra-editar').addEventListener('click', () => abrirLocal(amostra));
+  $('#importar-topo').addEventListener('click', () => {
+    history.replaceState(null, '', '#postos');
+    mostrarAba('postos');
+    Postos.abrirImportacao();
+  });
+
+  let editando = null;
+  const dlgLocal = $('#dlg-local');
+  const campoLocal = $('#local-valor');
+  const erroLocal = $('#local-erro');
+  function abrirLocal(item) {
+    if (!item) return;
+    editando = item;
+    $('#local-sap').textContent = item.codigo;
+    $('#local-descricao').textContent = item.descricao;
+    $('#local-contexto').textContent = [item.projeto, item.planilha ? rotuloPosto(item.posto) : 'Cadastro', item.referencia].filter(Boolean).join(' · ');
+    $('#local-dica').textContent = item.planilha
+      ? 'Vale apenas para este material, modelo e posto. Sem endereço, a etiqueta usa o posto informado.'
+      : 'Altera apenas o endereço desta etiqueta no cadastro.';
+    campoLocal.value = item.planilha ? item.localReal : item.endereco;
+    erroLocal.hidden = true;
+    $('#local-salvar').disabled = false;
+    dlgLocal.showModal();
+    campoLocal.select();
+  }
+  $('#local-limpar').addEventListener('click', () => {
+    campoLocal.value = '';
+    campoLocal.focus();
+  });
+  $('#form-local').addEventListener('submit', async e => {
+    e.preventDefault();
+    const i = editando;
+    const salvar = $('#local-salvar');
+    if (!i || salvar.disabled) return;
+    const endereco = campoLocal.value.trim().replace(/\s+/g, ' ');
+    const anterior = i.planilha ? i.localReal : i.endereco;
+    if (anterior === endereco) return dlgLocal.close();
+    const alvo = i.planilha
+      ? { origem: 'planilha', ordem: i.ordem, codigo: i.codigoOriginal, partNumber: i.pnOriginal, posto: i.posto }
+      : { origem: 'cadastro', id: i.id, codigo: i.codigo };
+    salvar.disabled = true;
+    erroLocal.hidden = true;
+    try {
+      await api('PATCH', '/api/locacoes', { ...alvo, projeto: i.projeto, anterior, endereco });
+      if (editando === i) dlgLocal.close();
+      aviso('Localização atualizada.', 'ok');
+      await carregar().catch(() => aviso('Endereço salvo. Atualize a página para recarregar a lista.', 'erro'));
+    } catch (err) {
+      if (err.status === 409) {
+        dlgLocal.close();
+        aviso(err.message, 'erro');
+        await carregar().catch(() => {});
+      } else {
+        erroLocal.textContent = err.message;
+        erroLocal.hidden = false;
+      }
+    } finally {
+      salvar.disabled = false;
+    }
+  });
+
   let atrasoBusca;
   $('#imp-busca').addEventListener('input', () => {
     clearTimeout(atrasoBusca);
@@ -306,13 +414,21 @@
       renderLista();
     }, 120);
   });
+  $('#imp-posto').addEventListener('change', () => {
+    estado.limiteLista = POR_PAGINA;
+    ul.scrollTop = 0;
+    renderLista();
+  });
   $('#imp-cadastro').addEventListener('change', () => {
+    atualizarPostos();
     estado.limiteLista = POR_PAGINA;
     ul.scrollTop = 0;
     renderLista();
   });
   $('#imp-projeto').addEventListener('change', () => {
     $('#imp-cadastro').checked = false;
+    $('#imp-posto').value = '*';
+    atualizarPostos();
     $('#imp-situacao').value = 'todos';
     atualizarComparacao();
     estado.limiteLista = POR_PAGINA;
@@ -645,7 +761,7 @@
           <td class="desc">${esc(i.descricao)}</td>
           <td>${esc(i.referencia)}</td>
           <td class="nowrap">${esc(i.bom)}</td>
-          <td class="nowrap">${i.endereco ? `<span class="tag">${esc(i.endereco)}</span>` : ''}</td>
+          <td class="nowrap"><button class="end-link" type="button" data-acao="local" title="Editar localização">${esc(i.endereco || '+ Local')} ${$('#ico-editar').innerHTML}</button></td>
           <td class="nowrap">${esc(i.projeto)}</td>
           <td class="col-acoes"><a class="botao pequeno" href="/m/${esc(encodeURIComponent(i.codigo))}" target="_blank" rel="noopener">Ver página</a> <button class="botao pequeno" data-acao="editar">Editar</button></td>
         </tr>`;
@@ -716,6 +832,7 @@
     if (!tr) return;
     const item = estado.itens.find((i) => i.id === tr.dataset.id);
     const acao = e.target.closest('[data-acao]')?.dataset.acao;
+    if (acao === 'local') return abrirLocal(estado.catalogo.todos.get(item.id));
     if (acao === 'foto') {
       codigoFotoRapida = item.codigo;
       fotoRapida.click();
@@ -1283,11 +1400,13 @@
 
   // Atualiza a impressão assim que as listas de postos mudam.
   Postos.iniciar({
+    editarLocal: (modelo, ordem) => abrirLocal(estado.catalogo.porModelo.get(modelo)?.[ordem]),
     itensCadastro: () => estado.itens,
     listasMudaram: (listas) => {
       estado.postosListas = listas;
       atualizarCatalogo();
       atualizarProjetos();
+      atualizarPostos();
       renderLista();
       renderTabela();
       agendarFolhas();

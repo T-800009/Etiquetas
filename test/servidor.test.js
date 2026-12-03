@@ -314,3 +314,21 @@ test('baixa a imagem escolhida e salva como foto da internet sem apagar foto tir
   const forcada = await fetch(`${base}/api/fotos/WEB-1`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg', ...web, 'X-Substituir': '1' }, body: JPEG });
   assert.equal(forcada.status, 200);
 });
+
+test('edição de endereço fica restrita ao projeto e ao posto e resiste à reimportação', async () => {
+  const projeto = 'MODELO-TESTE';
+  const codigo = '10999123-00';
+  const itens = ['0', '½'].map(posto => ({ posto, codigo, partNumber: 'EX-21', endereco: '' }));
+  const importar = (nome, linhas) => chamar('POST', '/api/postos/importar', { json: { projeto: nome, itens: linhas } });
+  await importar(projeto, itens);
+  await importar('OUTRO-TESTE', itens);
+  const json = { origem: 'planilha', projeto, ordem: 1, codigo, partNumber: 'EX-21', posto: '½', anterior: '', endereco: '00.A.23' };
+  assert.equal((await chamar('PATCH', '/api/locacoes', { json })).status, 200);
+  assert.equal((await chamar('PATCH', '/api/locacoes', { json })).status, 409);
+  await importar(projeto, [...itens].reverse());
+  const { listas } = (await chamar('GET', '/api/postos')).dados;
+  assert.deepEqual(listas.find(l => l.projeto === projeto).itens.map(i => i.endereco), ['00.A.23', '']);
+  assert.deepEqual(listas.find(l => l.projeto === 'OUTRO-TESTE').itens.map(i => i.endereco), ['', '']);
+  await chamar('DELETE', '/api/postos/' + projeto);
+  await chamar('DELETE', '/api/postos/OUTRO-TESTE');
+});

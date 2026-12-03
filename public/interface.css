@@ -1,0 +1,141 @@
+/* O tema da aplicação fica isolado das medidas físicas das folhas. */
+@media screen {
+  :root {
+    --altura-topo: 64px; --fundo: #101216; --superficie: #191c22; --superficie-2: #20242b;
+    --fundo-previa: #0f1115; --hover: #232932; --borda: #30353e; --linha: #2b3039;
+    --borda-forte: #3c434e; --texto: #f1f3f6; --texto-2: #b5bdca; --texto-3: #98a3b3;
+    --vermelho: #f03b50; --vermelho-escuro: #d5253c; --vermelho-claro: #39202a;
+  }
+  body, button, input, select, textarea {font-family: Inter, "Segoe UI", system-ui, sans-serif}
+  body { -webkit-font-smoothing: antialiased }
+  .ic { flex: 0 0 auto; vertical-align: middle; pointer-events: none }
+  .topo { background: #14171c; padding: 0 24px; gap: clamp(16px,3vw,48px) }
+  .marca { gap: 14px }
+  .marca-logo { height: 18px; max-width: 69px; object-fit: contain }
+  .marca-nome { border-left: 1px solid var(--borda-forte); padding-left: 14px; letter-spacing: -.3px; font-size: 16px }
+  .abas { align-items: center; gap: 3px }
+  .aba { height: 38px; border: 0; border-radius: 8px; padding: 0 13px; color: var(--texto-2); display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 13px; font-weight: 550 }
+  .aba.ativa { background: #302129; color: #ff7784 }
+  .aba.ativa .ic { stroke: #ff6576 }
+  .topo-upload { margin-left: auto; white-space: nowrap }
+  .botao { font-size: 13px; font-weight: 550; border-radius: 8px; background: #242930; border-color: #3a414d; box-shadow: 0 1px 2px #0002; padding: 0 14px; min-height: 36px }
+  .botao:hover:not(:disabled) { background: #303743; border-color: #555e6a }
+  .botao.primario { background: #df263e; border-color: #ee4155; color: #fff }
+  .botao.primario:hover:not(:disabled) {background: #f1334c; border-color: #ff5a6d}
+  .botao:disabled { cursor: default; opacity: .45 }
+  .botao.pequeno { font-size: 12px; min-height: 29px; padding: 0 10px }
+  input[type="search"], input[type="text"], input:not([type]), select, textarea { background-color: #12151a; border-color: #353b46; border-radius: 8px; font-size: 13px }
+  select { min-width: 0; height: 37px; color: var(--texto) }
+  label { color: var(--texto-2); font-size: 12px; font-weight: 500 }
+  :focus-visible { outline: 2px solid #fb6578; outline-offset: 2px }
+  .imprimir { grid-template-columns: clamp(365px,32vw,456px) minmax(0,1fr) }
+  .filtros { padding: 18px 18px 12px; gap: 13px; max-height: 57vh; overflow-y: auto; flex-shrink: 0 }
+  .busca-impressao { position: relative }
+  .busca-impressao .ic { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--texto-3) }
+  #imp-busca { padding-left: 40px; height: 43px; font-size: 14px; width: 100% }
+  .filtros-linha { gap: 12px }
+  .imp-modelo { gap: 6px; min-width: 0 }
+  .mais-filtros summary { color: var(--texto-2); font-weight: 550; font-size: 12px; cursor: pointer; padding: 1px 0 2px }
+  .mais-filtros summary:hover { color: #fff }
+  #imp-filtro-resumo { float: right; color: #ff8897 }
+  .ajustes-filtro { display: grid; gap: 12px; padding: 12px 0 3px }
+  .lista-acoes { padding: 10px 18px; gap: 8px; background: #15181e }
+  .lista-acoes .botao { background: transparent; border-color: transparent; box-shadow: none; padding: 0 3px }
+  #imp-todos { color: #ff8895 }
+  #imp-limpar { color: var(--texto-2) }
+  .contador { font-variant-numeric: tabular-nums; font-size: 12px }
+  .lista-selecao { scrollbar-width: thin; scrollbar-color: #414856 transparent }
+  .sel-item { padding: 13px 16px 13px 18px; gap: 12px; min-width: 0 }
+  .sel-item.marcado { background: #322028; box-shadow: inset 3px 0 var(--vermelho) }
+  .sel-texto { display: grid; gap: 3px }
+  .sel-linha1 { min-width: 0; gap: 9px; flex-wrap: wrap }
+  .sel-cod { font-size: 14px; letter-spacing: .25px; font-variant-numeric: tabular-nums; font-weight: 650 }
+  .sel-desc { color: #c7cdd6; font-size: 13px; min-width: 0; line-height: 1.45 }
+  .sel-meta { color: #97a4b6; font-size: 11.5px; letter-spacing: .15px }
+  .sel-meta:empty { display: none }
+  .sel-linha1 .tag { color: #c1d9f4; font-size: 11px; font-weight: 600; background: #213143; border: 1px solid #33475e; border-radius: 5px; padding: 1px 6px; overflow: hidden; text-overflow: ellipsis; max-width: 125px }
+  .editar-local,.end-link { color: #aabbcf; cursor: pointer; background: transparent; border: 1px solid transparent; font: inherit; padding: 4px; display: inline-flex; align-items: center; gap: 5px; justify-content: center; border-radius: 6px }
+  .editar-local { width: 32px; height: 32px; flex-shrink: 0 }
+  .editar-local .ic { width: 16px }
+  .end-link { border-color: #344557; background: #202d3b; color: #c5d9ef; font-size: 12px; max-width: 100%; overflow-wrap: anywhere; line-height: 1.25 }
+  .end-link .ic { width: 12px; height: 12px }
+  .editar-local:hover,.end-link:hover { color: #fff; background: #344558; border-color: #56708e }
+  .sel-item:has(.qtd) { gap: 7px }
+  .sel-item .qtd { flex: 0 0 auto }
+  .barra-previa { padding: 13px 20px; background: #191c22; min-height: 64px; gap: 12px; flex-wrap: wrap }
+  .barra-previa .resumo { font-size: 13px; font-weight: 550; color: var(--texto-2) }
+  .barra-previa .barra-direita { gap: 10px }
+  .zoom { gap: 9px; margin-right: 6px }
+  .zoom input { width: 90px }
+  .folhas-rolagem { background-color: #101318; background-image: radial-gradient(#262a32 1px, transparent 1px); background-size: 22px 22px }
+  .folhas-rolagem #imp-vazio { min-height: 100%; display: grid; place-items: center; padding: 38px clamp(18px,4vw,64px) }
+  #amostra { width: min(100%, 518px); min-width: 0; margin: 0 auto; text-align: left }
+  .amostra-topo, .amostra-cab, .amostra-rodape, .amostra-acoes { display: flex; align-items: center; justify-content: space-between; gap: 16px }
+  .amostra-topo { font-size: 13px; font-weight: 550; color: #e0e4eb; margin: 0 0 13px; flex-wrap: wrap; gap: 5px }
+  #amostra-origem { color: #9ca9bc; font-size: 12px; font-weight: 400 }
+  .amostra-papel { background: #fff; color: #161a20; border-radius: 5px; padding: 24px 27px; box-shadow: 0 2px 3px #0003,0 16px 38px #0004; display: grid; gap: 16px; overflow-wrap: anywhere; font-family: Calibri,"Segoe UI",Arial,sans-serif }
+  .amostra-cab { font-size: 15px; min-width: 0 }
+  .logo-amostra { width: 84px; height: 26px; object-fit: contain; object-position: left center }
+  .amostra-centro { text-align: center; display:grid; gap:4px; min-width: 0 }
+  #amostra-sap { font-size:clamp(25px,2.65vw,38px); line-height:1.13; letter-spacing: -.6px; font-weight: 700 }
+  #amostra-pn { font-size: 18px; color: #434851 }
+  .amostra-rodape { border-top: 1px solid #e2e4e7; padding-top: 13px; font-size: 15px; line-height: 1.3; min-width: 0 }
+  #amostra-local { font-size: 19px; max-width: 50%; flex-shrink: 0; text-align: right }
+  .amostra-acoes { margin-top: 19px; flex-wrap: wrap; gap: 10px }
+  .amostra-acoes .botao { min-height: 39px }
+  .dialogo { border-radius: 15px; background: var(--superficie); border: 1px solid #39404c }
+  .dialogo::backdrop { background: #06080bd6; backdrop-filter: blur(4px) }
+  .dlg-local { width: min(450px,calc(100vw - 24px)) }
+  .dlg-local form { padding: 24px; gap: 12px }
+  .dlg-local h2 { display: flex; align-items: center; gap: 9px; font-size: 19px }
+  .dlg-local h2 .ic { color: #ff7182; width: 21px; height: 21px }
+  .local-material { display: grid; gap: 5px; margin: 6px 0; padding: 14px; border-radius: 9px; background: #101419; overflow-wrap: anywhere }
+  #local-sap { font-size: 16px }
+  #local-contexto { color: #a7bcda; font-size: 12px }
+  #local-valor { font-size: 16px; height: 43px }
+  .dlg-local .dialogo-botoes { flex-wrap: wrap }
+  #local-limpar { padding: 0 3px; border: none; background: none; color: var(--texto-2); box-shadow: none }
+  #local-erro { color: #ff8795 }
+  .tabela tbody tr:hover { background-color: var(--hover) }
+  .tabela th { font-weight: 600; font-size: 11px; letter-spacing: .4px; color: #a6b2c4 }
+  .pp-tabela .pp-end { white-space: normal }
+  .barra-materiais,.pp-barra { gap: 12px; padding: 14px 18px }
+  .pp-geral-numero strong { font-size: 31px }
+  .pp-aviso-local { color: var(--texto-2); border: 0; background: transparent; padding: 0; font-size: 12px }
+  .pp-lateral .pp-posto.ativo { background: #33222a; border-color: #76313f }
+  .cartao {border-radius:12px}
+  @media (max-width: 1160px) {
+    .marca-nome {display:none}
+    .topo {padding:0 16px;gap:16px}
+    .aba {padding:0 10px}
+    .zoom {display:none}
+    .barra-previa {padding:12px 16px}
+  }
+  @media (max-width: 900px) {
+    .topo-upload {display:none}
+    .imprimir {grid-template-columns:minmax(316px,42%) minmax(0,1fr)}
+    .sel-item {padding:10px;gap:8px}
+    .filtros {padding:12px}
+    .amostra-papel {padding:16px;gap:14px}
+    .amostra-acoes .botao {font-size:12px;padding:0 10px}
+  }
+  @media (max-width: 760px) {
+    :root {--altura-topo:54px}
+    .marca {display:none}
+    .topo {padding:0 8px}
+    .abas {flex:1;overflow:auto;min-width:0}
+    .aba {flex:1;justify-content:center;padding:0 9px;font-size:12px}
+    .aba .ic {display:none}
+    .imprimir {display:flex;height:auto;flex-direction:column}
+    .lista-imprimir {height:57vh;min-height:420px}
+    .filtros {max-height:34vh}
+    .previa {min-height:55vh}
+    .barra-previa {padding:10px 12px;gap:7px}
+    .barra-previa .barra-direita {margin:0}
+    .folhas-rolagem #imp-vazio {padding:26px 15px}
+    .amostra-acoes {gap:6px}
+    .lista-acoes {padding:7px 12px}
+    .dlg-local form {padding:18px}
+    .pp-barra,.barra-materiais {padding:10px}
+  }
+}
