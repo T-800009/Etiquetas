@@ -139,3 +139,6 @@
     .pp-barra,.barra-materiais {padding:10px}
   }
 }
+@media print {
+  body.imprimindo-postos .pp-end span.so-impressao { display: inline; }
+}
