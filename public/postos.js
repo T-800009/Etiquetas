@@ -107,7 +107,9 @@ const Postos = (() => {
     if (!termos.length) return true;
     const m = l.material;
     const texto = P.normalizar(`${m.codigo} ${m.partNumber} ${m.descricao} ${l.a?.descricao || ''} ${l.b?.descricao || ''}`);
-    return termos.every((t) => texto.includes(t));
+    const compacto = t => t.replace(/[-._/]/g, '');
+    const codigos = [m, l.a, l.b].filter(Boolean).flatMap(e => [e.codigo, e.partNumber]).filter(Boolean).map(t => compacto(P.normalizar(t)));
+    return termos.every(t => texto.includes(t) || (compacto(t) && codigos.some(k => k.includes(compacto(t)))));
   }
 
   function linhasDoPosto() {
@@ -173,7 +175,7 @@ const Postos = (() => {
       ${medidor(s.comuns, s.materiaisNovo, `${p}% em comum`)}
       <div class="pp-geral-texto"><span><i class="ponto ponto-comum"></i>${s.comuns} comuns</span><span><i class="ponto ponto-nao"></i>${s.naoComuns} só no ${esc(n.novo)}</span><span><i class="ponto ponto-base"></i>${s.soBase} só no ${esc(n.base)}</span></div>
       <div class="pp-geral-dica">Verde: comum. Vermelho: não é comum. A comparação considera SAP ou Part Number.</div>
-      ${semLocalizacao.length ? `<div class="pp-aviso-local">Reimporte ${esc(semLocalizacao.join(' e '))} para carregar as localizações próprias dessas planilhas.</div>` : ''}`;
+      ${semLocalizacao.length ? `<div class="pp-aviso-local">Sem endereço detalhado em ${esc(semLocalizacao.join(' e '))}. A etiqueta usará o posto quando informado.</div>` : ''}`;
 
     const linhaPosto = (posto, c, titulo) => {
       const ativo = estado.posto === posto;
@@ -319,7 +321,11 @@ const Postos = (() => {
     const texto = $('#pp-busca').value.trim();
     if (!texto || !estado.resultado) return null;
     const achados = P.acharMaterial(estado.resultado.materiais, texto);
-    if (!achados.length) return pareceCodigo(texto) ? { texto, material: null } : null;
+    if (!achados.length) {
+      const termos = termosDaBusca();
+      if (estado.resultado.linhas.some(l => passaBusca(l, termos))) return null;
+      return pareceCodigo(texto) ? { texto, material: null } : null;
+    }
     return { texto, material: achados[0], outros: achados.length - 1 };
   }
 
@@ -563,15 +569,18 @@ const Postos = (() => {
       const itens = opcao.entradas.map(({ posto, codigo, partNumber, descricao, endereco, qtde, unidade }) => ({ posto, codigo, partNumber, descricao, endereco, qtde, unidade }));
       const r = await api('POST', '/api/postos/importar', { projeto, arquivo: imp.arquivo, origem: opcao.titulo, itens });
       $('#dlg-postos').close();
-      aviso(`Lista do ${r.projeto} importada: ${r.posicoes} posições.`, 'ok');
+      aviso(`${r.projeto} · ${r.posicoes} posições disponíveis na aba Imprimir.`, 'ok');
       // Completa primeiro o par de comparação; depois mostra a planilha recém-importada como principal.
       if (!estado.novo) estado.novo = r.projeto;
       else if (estado.novo !== r.projeto && !estado.base) estado.base = r.projeto;
       else if (estado.base !== r.projeto) estado.novo = r.projeto;
       gravarLocal('etiquetas.postos.novo', estado.novo);
       gravarLocal('etiquetas.postos.base', estado.base);
+      estado.posto = null;
+      $('#pp-busca').value = '';
       estado.carregado = false;
       await carregar();
+      estado.aoImportar?.(r.projeto);
     } catch (err) {
       aviso(err.message, 'erro');
     } finally {
@@ -707,7 +716,8 @@ const Postos = (() => {
 
   // ---- Interface com o app.js ------------------------------------------------------------------
 
-  function iniciar({ itensCadastro, listasMudaram }) {
+  function iniciar({ itensCadastro, listasMudaram, aoImportar }) {
+    estado.aoImportar = aoImportar;
     estado.itensCadastro = itensCadastro;
     estado.listasMudaram = listasMudaram || (() => {});
     ligarEventos();

@@ -51,6 +51,14 @@ faz o site **falar o resultado** a cada código bipado. **Exportar Excel** baixa
 Também serve uma planilha com coluna *Posto* ou *Endereço* (como a exportação da aba Materiais) ou uma
 BOM sem posto. Importar de novo o mesmo projeto substitui a lista dele; o cadastro de etiquetas não é alterado.
 
+### Imprimir uma planilha de postos
+
+Em **Imprimir**, selecione o modelo para acessar todas as posições da planilha, inclusive os materiais
+sem cadastro prévio. A busca aceita SAP com ou sem hífen, Part Number, descrição e posto (por exemplo,
+`P0/meio`). O endereço vem da planilha do próprio modelo. Se faltar, a etiqueta usa o posto informado.
+Para consultar os endereços das etiquetas já cadastradas, marque **Usar somente etiquetas cadastradas**.
+Em **Materiais**, a busca também avisa quando há resultados nas planilhas e permite abri-los em Imprimir.
+
 A foto é ligada ao **código do material**: se o mesmo código aparece em vários endereços/postos,
 todos usam a mesma foto.
 
@@ -133,6 +141,7 @@ dá para baixar o cadastro em JSON ou planilha. As listas da aba Posto a posto f
 | `public/postos.js` | tela Posto a posto (comparação entre modelos, importação e impressão) |
 | `public/posto-a-posto.js` | leitura das planilhas posto a posto e comparação entre projetos (sem tela; testado em `test/posto-a-posto.test.js`) |
 | `public/etiqueta.css` | layout da etiqueta e da folha de impressão |
+| `public/catalogo.js` | busca e seleção das posições das planilhas e das etiquetas cadastradas |
 | `public/importar.js` | leitura de `.xlsx`, `.csv` e texto colado do Excel |
 | `public/material.html`, `material.js` | página do material (celular) |
 | `public/comum.js` | funções compartilhadas (API, PIN, redução de fotos, remoção de fundo) |

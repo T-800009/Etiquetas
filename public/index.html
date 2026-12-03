@@ -27,7 +27,7 @@
   <main id="aba-imprimir" class="painel-aba imprimir">
     <aside class="lista-imprimir nao-imprimir">
       <div class="filtros">
-        <input id="imp-busca" type="search" placeholder="Buscar código, descrição, endereço…" autocomplete="off">
+        <input id="imp-busca" type="search" placeholder="Buscar SAP, Part Number, descrição ou local…" autocomplete="off">
         <div class="filtros-linha">
           <label class="imp-modelo">Modelo do ônibus
             <select id="imp-projeto" aria-label="Modelo do ônibus"><option value="">Todos os modelos</option></select>
@@ -39,6 +39,7 @@
             <option value="cadastro">Por cadastro</option>
           </select>
         </div>
+        <label class="check" id="imp-origem" hidden><input type="checkbox" id="imp-cadastro"> Usar somente etiquetas cadastradas</label>
         <div class="filtros-linha imp-filtros-comparacao">
           <label>Comparar com
             <select id="imp-comparar" aria-label="Modelo para comparação"><option value="">Escolha outro modelo</option></select>
@@ -159,7 +160,7 @@
         <div class="folhas" id="imp-folhas"></div>
         <div class="vazio nao-imprimir" id="imp-vazio">
           <p><strong>Selecione os materiais</strong> na lista ao lado para montar as etiquetas.</p>
-          <p class="dica">Ainda não tem materiais? Cadastre ou importe da planilha na aba <a href="#materiais" data-ir="materiais">Materiais</a>.</p>
+          <p class="dica">Importe por modelo em <a href="#postos" data-ir="postos">Posto a posto</a> ou cadastre etiquetas em <a href="#materiais" data-ir="materiais">Materiais</a>.</p>
         </div>
       </div>
     </section>
@@ -168,7 +169,7 @@
   <!-- ===================== MATERIAIS ===================== -->
   <main id="aba-materiais" class="painel-aba materiais nao-imprimir" hidden>
     <div class="barra-materiais">
-      <input id="mat-busca" type="search" placeholder="Buscar código, descrição, endereço…" autocomplete="off">
+      <input id="mat-busca" type="search" placeholder="Buscar SAP, Part Number, descrição ou local…" autocomplete="off">
       <label class="check"><input type="checkbox" id="mat-sem-foto"> Somente sem foto</label>
       <div class="barra-direita">
         <button class="botao" id="mat-excluir-sel" hidden>Excluir selecionados</button>
@@ -179,6 +180,7 @@
       </div>
     </div>
     <div class="estatisticas" id="mat-estat"></div>
+    <div class="estatisticas" id="mat-planilhas" hidden><button type="button" class="botao pequeno" id="mat-ver-planilhas"></button></div>
     <div class="tabela-rolagem">
       <table class="tabela">
         <thead>
@@ -343,6 +345,7 @@
         <label class="check"><input type="checkbox" id="imp-cabecalho"> A primeira linha tem os títulos das colunas</label>
         <p class="dica">Confira de qual coluna vem cada informação:</p>
         <div class="mapa" id="imp-mapa"></div>
+        <label id="imp-modelo-rotulo" hidden>Modelo para as linhas sem projeto<input id="imp-modelo-arquivo" maxlength="40" placeholder="Ex.: BC10"></label>
         <div class="tabela-rolagem pequena"><table class="tabela" id="imp-previa"></table></div>
         <fieldset class="modo">
           <legend>Como importar</legend>
@@ -413,6 +416,7 @@
   <script src="/importar.js"></script>
   <script src="/posto-a-posto.js"></script>
   <script src="/postos.js"></script>
+  <script src="/catalogo.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

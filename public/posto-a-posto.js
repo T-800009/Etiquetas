@@ -30,7 +30,7 @@ const PostoAPosto = (() => {
 
   // ---- Postos -------------------------------------------------------------------
 
-  const MEIO = /^(½|1\/2|0[.,]5|meio|medio|intermediario)$/;
+  const MEIO = /^(½|1\/2|0[.,]5|0\s*\/\s*meio|0½|meio|medio|intermediario)$/;
 
   // "Posto 2", "P2", "posto ½", "Posto meio", "02" -> '2' / '½'. Devolve null se não for posto.
   // Com exigirPrefixo, só aceita textos que começam com "posto"/"p" (cabeçalhos e nomes de aba).
@@ -484,6 +484,11 @@ const PostoAPosto = (() => {
     if (!alvo) return [];
     const exatos = materiais.filter((m) => chaveTexto(m.codigo) === alvo || chaveTexto(m.partNumber) === alvo);
     if (exatos.length) return exatos;
+    const compacto = (t) => chaveTexto(t).replace(/[-._/]/g, '');
+    const k = compacto(alvo);
+    if (!k) return [];
+    const encontrados = materiais.filter((m) => compacto(m.codigo) === k || compacto(m.partNumber) === k);
+    if (encontrados.length) return encontrados;
     if (/^\d{6,10}$/.test(alvo)) return materiais.filter((m) => chaveTexto(m.codigo).replace(/-\d{1,3}$/, '') === alvo);
     return [];
   }

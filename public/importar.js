@@ -197,7 +197,8 @@ const Importar = (() => {
     ['descricao', /descri|denomina|nome|description/],
     ['bom', /\bbom\b/],
     ['endereco', /ender|locali|local\b|posic|prateleira|\brua\b|\bbin\b|location/],
-    ['projeto', /projeto|linha|\barea\b|setor|modelo|veiculo|project|posto/],
+    ['endereco', /^posto$/],
+    ['projeto', /projeto|linha|\barea\b|setor|modelo|veiculo|project/],
     ['codigo', /codigo|^cod\b|part ?(n|number)|^pn$|material|\bitem\b/],
   ];
 
@@ -216,7 +217,17 @@ const Importar = (() => {
     const largura = linhas[0]?.length || 0;
     if (temCabecalho && linhas.length) {
       const cab = linhas[0].map(normalizar);
+      // Com SAP e Part Number na mesma lista, a ordem das colunas não define o código.
+      const sap = cab.findIndex(t => /\bsap\b|^c[oó]digo( do material)?$|^material$/.test(t));
+      const pn = cab.findIndex(t => /part ?(number|no\b)|^p\/?n$/.test(t));
+      if (sap >= 0 && pn >= 0 && sap !== pn) {
+        mapa.codigo = sap;
+        mapa.referencia = pn;
+        usadas.add(sap);
+        usadas.add(pn);
+      }
       for (const [campo, regex] of PELO_CABECALHO) {
+        if (campo in mapa) continue;
         const col = cab.findIndex((t, i) => t && !usadas.has(i) && regex.test(t));
         if (col >= 0) {
           mapa[campo] = col;
@@ -293,3 +304,5 @@ const Importar = (() => {
 
   return { CAMPOS, lerTexto, lerXlsx, sugerirMapeamento, aplicarMapeamento, pareceCabecalho, nomeColuna, gerarCsv };
 })();
+
+if (typeof module !== 'undefined') module.exports = Importar;

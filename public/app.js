@@ -61,7 +61,7 @@
     fotos: {},
     fotosPorCodigo: new Map(),
     postosListas: [],
-    modelosPorMaterial: new Map(),
+    catalogo: Catalogo.criar([], []),
     config: { urlBase: '', temPin: false, logo: '/img/logo-padrao.png' },
     selecao: new Map(), // id do item -> número de cópias
     layout: carregarLayout(),
@@ -90,9 +90,8 @@
     estado.fotosPorCodigo = new Map(Object.entries(dados.fotos).map(([c, f]) => [c.toUpperCase(), f]));
     estado.config = config;
     estado.postosListas = postos.listas || [];
-    estado.modelosPorMaterial = criarMapaModelos(estado.postosListas);
+    atualizarCatalogo();
     const ids = new Set(estado.itens.map((i) => i.id));
-    for (const id of estado.selecao.keys()) if (!ids.has(id)) estado.selecao.delete(id);
     for (const id of estado.marcadosTabela) if (!ids.has(id)) estado.marcadosTabela.delete(id);
     $('.marca-logo').src = config.logo;
     atualizarProjetos();
@@ -107,42 +106,25 @@
     return estado.fotosPorCodigo.get(String(codigo).toUpperCase()) || null;
   }
 
-  function normalizar(texto) {
-    return String(texto ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  }
-
-  function chaveMaterial(texto) {
-    return String(texto || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  }
-
-  function criarMapaModelos(listas) {
-    const mapa = new Map();
-    for (const lista of listas) {
-      for (const item of lista.itens || []) {
-        for (const valor of [item.codigo, item.partNumber]) {
-          const chave = chaveMaterial(valor);
-          if (!chave) continue;
-          if (!mapa.has(chave)) mapa.set(chave, new Set());
-          mapa.get(chave).add(lista.projeto);
-        }
-      }
+  function atualizarCatalogo() {
+    estado.catalogo = Catalogo.criar(estado.itens, estado.postosListas);
+    for (const id of estado.selecao.keys()) {
+      if (!estado.catalogo.todos.has(id)) estado.selecao.delete(id);
     }
-    return mapa;
+    $('#imp-origem').hidden = !estado.postosListas.length;
+    if (!estado.postosListas.length) $('#imp-cadastro').checked = false;
   }
 
-  function pertenceAoModelo(item, modelo) {
-    if (!modelo) return true;
-    return [item.codigo, item.referencia].some((valor) => estado.modelosPorMaterial.get(chaveMaterial(valor))?.has(modelo));
-  }
-
-  function filtrar(itens, busca, modelo) {
-    const termos = normalizar(busca).split(/\s+/).filter(Boolean);
-    return itens.filter((i) => {
-      if (!pertenceAoModelo(i, modelo)) return false;
-      if (!termos.length) return true;
-      const texto = normalizar(`${i.codigo} ${i.descricao} ${i.referencia} ${i.bom} ${i.endereco} ${i.projeto}`);
-      return termos.every((t) => texto.includes(t));
-    });
+  function limparFiltros(modelo = '', busca = '', soCadastro = false) {
+    $('#imp-projeto').value = modelo;
+    $('#imp-busca').value = busca;
+    $('#imp-cadastro').checked = soCadastro;
+    $('#imp-comparar').value = '';
+    $('#imp-situacao').value = 'todos';
+    estado.limiteLista = POR_PAGINA;
+    $('#imp-lista').scrollTop = 0;
+    atualizarComparacao();
+    renderLista();
   }
 
   const comparador = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
@@ -191,20 +173,25 @@
   function atualizarProjetos() {
     const select = $('#imp-projeto');
     const atual = select.value;
-    const modelos = [...new Set(estado.postosListas.map((l) => l.projeto).filter(Boolean))].sort(comparador.compare);
+    const modelos = [...estado.catalogo.porModelo.keys()];
+    for (const { projeto } of estado.itens) {
+      if (projeto && /^(?:BC\d{2}|D9[AW])$/i.test(projeto) && !modelos.includes(projeto)) modelos.push(projeto);
+    }
+    modelos.sort(comparador.compare);
     select.innerHTML = '<option value="">Todos os modelos</option>' + modelos.map((p) => `<option>${esc(p)}</option>`).join('');
     select.value = modelos.includes(atual) ? atual : '';
-    atualizarComparacao(modelos);
+    atualizarComparacao();
   }
 
-  function atualizarComparacao(modelos = [...new Set(estado.postosListas.map((l) => l.projeto).filter(Boolean))].sort(comparador.compare)) {
+  function atualizarComparacao() {
+    const modelos = [...estado.catalogo.porModelo.keys()].sort(comparador.compare);
     const principal = $('#imp-projeto').value;
     const select = $('#imp-comparar');
     const atual = select.value;
     const disponiveis = modelos.filter((m) => m !== principal);
     select.innerHTML = '<option value="">Sem comparação</option>' + disponiveis.map((p) => `<option>${esc(p)}</option>`).join('');
-    select.value = disponiveis.includes(atual) ? atual : principal ? disponiveis[0] || '' : '';
-    select.disabled = !principal || !disponiveis.length;
+    select.disabled = !modelos.includes(principal) || !disponiveis.length;
+    select.value = !select.disabled && disponiveis.includes(atual) ? atual : '';
     $('#imp-situacao').disabled = !(principal && select.value);
     if ($('#imp-situacao').disabled) $('#imp-situacao').value = 'todos';
   }
@@ -213,12 +200,13 @@
     const principal = $('#imp-projeto').value;
     const base = $('#imp-comparar').value;
     if (!principal || !base) return '';
-    return pertenceAoModelo(item, principal) && pertenceAoModelo(item, base) ? 'comum' : 'nao-comum';
+    return estado.catalogo.pertence(item, base) ? 'comum' : 'nao-comum';
   }
 
   function itensDaLista() {
     const situacao = $('#imp-situacao').value;
-    const itens = filtrar(estado.itens, $('#imp-busca').value, $('#imp-projeto').value).filter((item) => situacao === 'todos' || situacaoDoItem(item) === situacao);
+    const fonte = estado.catalogo.listar($('#imp-projeto').value, $('#imp-cadastro').checked);
+    const itens = Catalogo.buscar(fonte, $('#imp-busca').value).filter((item) => situacao === 'todos' || situacaoDoItem(item) === situacao);
     return ordenar(itens, $('#imp-ordem').value);
   }
 
@@ -227,10 +215,10 @@
     const ul = $('#imp-lista');
     const situacao = $('#imp-situacao').value;
     $('#imp-todos').textContent = situacao === 'comum' ? 'Selecionar comuns' : situacao === 'nao-comum' ? 'Selecionar não comuns' : 'Selecionar todos';
-    if (!estado.itens.length) {
+    if (!estado.catalogo.todos.size) {
       ul.innerHTML = '<li class="lista-vazia">Nenhum material cadastrado.<br><a href="#materiais" data-ir="materiais">Cadastrar ou importar</a></li>';
     } else if (!lista.length) {
-      ul.innerHTML = '<li class="lista-vazia">Nada encontrado com esse filtro.</li>';
+      ul.innerHTML = '<li class="lista-vazia">Nada encontrado com esse filtro.<br><button type="button" class="botao pequeno" data-ampliar>Buscar em todos os modelos e cadastros</button></li>';
     } else {
       const visiveis = lista.slice(0, estado.limiteLista);
       ul.innerHTML =
@@ -251,6 +239,7 @@
       <input type="checkbox" ${marcado ? 'checked' : ''} aria-label="Selecionar ${esc(item.codigo)}">
       <div class="sel-texto">
         <div class="sel-linha1">${fotoDe(item.codigo) ? '' : '<span class="sem-foto-ponto" title="Sem foto cadastrada"></span>'}<span class="sel-cod">${esc(item.codigo)}</span>${item.endereco ? `<span class="tag">${esc(item.endereco)}</span>` : ''}${rotulo ? `<span class="sel-situacao ${situacao}">${rotulo}</span>` : ''}</div>
+        <div class="sel-desc">${[item.projeto, item.referencia, item.planilha ? 'Posto a posto' : ''].filter(Boolean).map(esc).join(' · ')}</div>
         <div class="sel-desc">${esc(item.descricao || '—')}</div>
       </div>
       ${marcado ? `<div class="qtd" title="Cópias"><button type="button" data-qtd="-1" aria-label="Menos uma cópia">−</button><input type="number" min="1" max="999" value="${copias}" aria-label="Cópias"><button type="button" data-qtd="1" aria-label="Mais uma cópia">+</button></div>` : ''}
@@ -259,7 +248,7 @@
 
   function atualizarItemLista(id) {
     const li = $(`#imp-lista .sel-item[data-id="${CSS.escape(id)}"]`);
-    const item = estado.itens.find((i) => i.id === id);
+    const item = estado.catalogo.todos.get(id);
     if (li && item) li.outerHTML = htmlItemLista(item);
   }
 
@@ -278,6 +267,7 @@
 
   const ul = $('#imp-lista');
   ul.addEventListener('click', (e) => {
+    if (e.target.closest('[data-ampliar]')) return limparFiltros('', $('#imp-busca').value);
     if (e.target.closest('[data-mais]')) {
       estado.limiteLista += POR_PAGINA;
       return renderLista();
@@ -312,22 +302,33 @@
     clearTimeout(atrasoBusca);
     atrasoBusca = setTimeout(() => {
       estado.limiteLista = POR_PAGINA;
+      ul.scrollTop = 0;
       renderLista();
     }, 120);
   });
+  $('#imp-cadastro').addEventListener('change', () => {
+    estado.limiteLista = POR_PAGINA;
+    ul.scrollTop = 0;
+    renderLista();
+  });
   $('#imp-projeto').addEventListener('change', () => {
+    $('#imp-cadastro').checked = false;
+    $('#imp-situacao').value = 'todos';
     atualizarComparacao();
     estado.limiteLista = POR_PAGINA;
+    ul.scrollTop = 0;
     renderLista();
   });
   $('#imp-comparar').addEventListener('change', () => {
     $('#imp-situacao').disabled = !$('#imp-comparar').value;
     if (!$('#imp-comparar').value) $('#imp-situacao').value = 'todos';
     estado.limiteLista = POR_PAGINA;
+    ul.scrollTop = 0;
     renderLista();
   });
   $('#imp-situacao').addEventListener('change', () => {
     estado.limiteLista = POR_PAGINA;
+    ul.scrollTop = 0;
     renderLista();
   });
   $('#imp-ordem').addEventListener('change', () => {
@@ -487,7 +488,7 @@
     const g = geometria(l);
     const folhas = $('#imp-folhas');
     const selecionados = ordenar(
-      estado.itens.filter((i) => estado.selecao.has(i.id)),
+      [...estado.selecao.keys()].map(id => estado.catalogo.todos.get(id)).filter(Boolean),
       $('#imp-ordem').value,
     );
     const total = selecionados.reduce((s, i) => s + estado.selecao.get(i.id), 0);
@@ -613,12 +614,22 @@
   // ---------------------------------------------------------------------------
 
   function itensDaTabela() {
-    let lista = filtrar(estado.itens, $('#mat-busca').value, '');
+    let lista = Catalogo.buscar(estado.catalogo.cadastro, $('#mat-busca').value);
     if ($('#mat-sem-foto').checked) lista = lista.filter((i) => !fotoDe(i.codigo));
     return ordenar(lista, 'codigo');
   }
 
+  $('#mat-ver-planilhas').addEventListener('click', () => {
+    limparFiltros('', $('#mat-busca').value);
+    history.replaceState(null, '', '#imprimir');
+    mostrarAba('imprimir');
+  });
+
   function renderTabela() {
+    const busca = $('#mat-busca').value.trim();
+    const posicoes = busca ? Catalogo.buscar([...estado.catalogo.porModelo.values()].flat(), busca).length : 0;
+    $('#mat-planilhas').hidden = !posicoes;
+    if (posicoes) $('#mat-ver-planilhas').textContent = `Ver resultados de Posto a posto em Imprimir (${posicoes} posições)`;
     const lista = itensDaTabela();
     const visiveis = lista.slice(0, estado.limiteTabela);
     $('#mat-corpo').innerHTML = visiveis
@@ -1036,8 +1047,16 @@
     atualizarBotaoImportar();
   }
 
+  function linhasMapeadas() {
+    const modelo = $('#imp-modelo-rotulo').hidden ? '' : $('#imp-modelo-arquivo').value.trim();
+    const itens = Importar.aplicarMapeamento(imp.linhas, imp.mapa, imp.cabecalho);
+    if (modelo) for (const item of itens) item.projeto ||= modelo;
+    return itens;
+  }
+  $('#imp-modelo-arquivo').addEventListener('input', renderPreviaImportacao);
+
   function linhasValidas() {
-    return Importar.aplicarMapeamento(imp.linhas, imp.mapa, imp.cabecalho).filter((i) => i.codigo);
+    return linhasMapeadas().filter((i) => i.codigo);
   }
 
   function atualizarBotaoImportar() {
@@ -1059,6 +1078,7 @@
 
   $('#mat-importar').addEventListener('click', () => {
     imp.linhas = [];
+    imp.arquivo = '';
     imp.xlsx = null;
     $('#imp-colar').value = '';
     $('#imp-planilha-rotulo').hidden = true;
@@ -1072,6 +1092,7 @@
     clearTimeout(atrasoColar);
     atrasoColar = setTimeout(() => {
       imp.xlsx = null;
+      imp.arquivo = '';
       $('#imp-planilha-rotulo').hidden = true;
       definirLinhas(Importar.lerTexto(e.target.value));
     }, 150);
@@ -1082,6 +1103,8 @@
     e.target.value = '';
     if (!arquivo) return;
     try {
+      clearTimeout(atrasoColar);
+      imp.arquivo = arquivo.name;
       $('#imp-colar').value = '';
       if (/\.xlsx$/i.test(arquivo.name)) {
         imp.xlsx = await Importar.lerXlsx(await arquivo.arrayBuffer());
@@ -1118,6 +1141,9 @@
     imp.cabecalho = Importar.pareceCabecalho(imp.linhas[0]);
     $('#imp-cabecalho').checked = imp.cabecalho;
     imp.mapa = Importar.sugerirMapeamento(imp.linhas, imp.cabecalho);
+    const temPosto = imp.cabecalho && imp.linhas[0].some(t => /^posto$/i.test(t.trim()));
+    $('#imp-modelo-rotulo').hidden = !temPosto || imp.mapa.projeto >= 0;
+    $('#imp-modelo-arquivo').value = temPosto ? PostoAPosto.detectarProjeto([], imp.arquivo) : '';
     renderMapeamento();
   }
 
@@ -1136,7 +1162,7 @@
   }
 
   function renderPreviaImportacao() {
-    const itens = Importar.aplicarMapeamento(imp.linhas, imp.mapa, imp.cabecalho).slice(0, 8);
+    const itens = linhasMapeadas().slice(0, 8);
     $('#imp-previa').innerHTML =
       `<thead><tr>${Importar.CAMPOS.map((c) => `<th>${esc(c.nome)}</th>`).join('')}</tr></thead>` +
       `<tbody>${itens.map((i) => `<tr>${Importar.CAMPOS.map((c) => (i[c.id] ? `<td>${esc(i[c.id])}</td>` : '<td class="faltando">—</td>')).join('')}</tr>`).join('')}</tbody>`;
@@ -1166,8 +1192,12 @@
     try {
       const r = await api('POST', '/api/itens/importar', { modo, itens });
       dlgImportar.close();
+      $('#mat-busca').value = '';
+      $('#mat-sem-foto').checked = false;
+      estado.limiteTabela = POR_PAGINA;
       aviso(`Importação concluída: ${r.novos} novos, ${r.atualizados} atualizados${r.ignorados ? `, ${r.ignorados} sem código ignorados` : ''}.`, 'ok');
       await carregar();
+      limparFiltros('', '', true);
     } catch (err) {
       aviso(err.message, 'erro');
     } finally {
@@ -1251,14 +1281,19 @@
   // Início
   // ---------------------------------------------------------------------------
 
-  // A aba Posto a posto mostra o endereço das etiquetas já cadastradas.
+  // Atualiza a impressão assim que as listas de postos mudam.
   Postos.iniciar({
     itensCadastro: () => estado.itens,
     listasMudaram: (listas) => {
       estado.postosListas = listas;
-      estado.modelosPorMaterial = criarMapaModelos(listas);
+      atualizarCatalogo();
       atualizarProjetos();
       renderLista();
+      renderTabela();
+      agendarFolhas();
+    },
+    aoImportar: (modelo) => {
+      limparFiltros(modelo);
     },
   });
   preencherLayout();
