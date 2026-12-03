@@ -786,7 +786,7 @@ async function copiarOrigem(db) {
   if (await db.prepare("SELECT 1 AS feito FROM config WHERE chave = 'copiaInicial'").first()) return;
   const origem = 'https://etiquetas.wesleyoriginal31.workers.dev';
   const ler = async caminho => {
-    const r = await fetch(origem + caminho, { redirect: 'error' });
+    const r = await fetch(origem + caminho, { redirect: 'manual' });
     if (!r.ok) throw new Error('A origem não respondeu à cópia: ' + r.status);
     return r;
   };
@@ -860,7 +860,7 @@ async function tratar(request, env) {
     return env.ASSETS.fetch(request);
   } catch (err) {
     const status = err instanceof ErroHttp ? err.status : err instanceof URIError ? 400 : 500;
-    if (status === 500) console.error(err);
+    if (status === 500) console.error(err.message, err.stack);
     const mensagem = status === 500 ? 'Erro interno no servidor.' : err.message;
     if (url.pathname.startsWith('/api/')) return json({ erro: mensagem }, status);
     return new Response(mensagem, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
