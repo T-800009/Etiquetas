@@ -895,25 +895,60 @@
     throw ultimoErro || new Error('Não foi possível baixar esta imagem.');
   }
 
-  function salvarFotoInternet(codigo, preparada, { substituir = false } = {}) {
+  function salvarFotoInternet(codigo, preparada, { substituir = false, somenteSemFoto = false } = {}) {
     const extras = { 'X-Origem': 'internet', 'X-Credito': encodeURIComponent(preparada.credito) };
     if (substituir) extras['X-Substituir'] = '1';
+    if (somenteSemFoto) extras['X-Somente-Sem-Foto'] = '1';
     return api('PUT', `/api/fotos/${encodeURIComponent(codigo)}`, preparada.blob, { extras });
   }
 
   // ---- Fotos da internet em lote ------------------------------------------------
 
-  // Um código por material sem foto que tenha descrição.
+  // Um código SAP por peça; endereços repetidos compartilham a mesma foto.
   function codigosSemFoto() {
-    const vistos = new Set();
-    const lista = [];
+    const porCodigo = new Map();
     for (const i of estado.itens) {
       const chave = i.codigo.toUpperCase();
-      if (vistos.has(chave) || !i.descricao || fotoDe(i.codigo)) continue;
-      vistos.add(chave);
-      lista.push({ codigo: i.codigo, descricao: i.descricao });
+      if (fotoDe(i.codigo)) continue;
+      const item = porCodigo.get(chave) || { codigo: i.codigo, descricao: '', refs: new Set() };
+      if (i.descricao && !item.descricao) item.descricao = i.descricao;
+      const ref = String(i.referencia || '').trim().toUpperCase();
+      if (ref && !['-', 'N/A', 'NA', 'SEM REFERÊNCIA', 'SEM REFERENCIA'].includes(ref)) item.refs.add(ref);
+      porCodigo.set(chave, item);
     }
-    return lista;
+    return [...porCodigo.values()].map(({ refs, ...i }) => ({ ...i, referencia: refs.size === 1 ? [...refs][0] : '' }));
+  }
+
+  function referenciaValida(ref) {
+    return typeof ref === 'string' && ref.length >= 5 && ref.length <= 100 && /\d/.test(ref)
+      && /^[A-Z0-9._\/-]+$/i.test(ref);
+  }
+
+  // Não aceitar prefixos, outras variantes ou imagens apenas parecidas.
+  function correspondeReferencia(resultado, ref) {
+    if (!referenciaValida(ref)) return false;
+    const alvo = ref.toUpperCase();
+    const titulo = String(resultado.titulo || '').toUpperCase();
+    let pos = titulo.indexOf(alvo);
+    while (pos >= 0) {
+      const antes = titulo[pos - 1] || '', depois = titulo[pos + alvo.length] || '';
+      if (!/[A-Z0-9._\/-]/.test(antes) && !/[A-Z0-9._\/-]/.test(depois)) return true;
+      pos = titulo.indexOf(alvo, pos + 1);
+    }
+    try {
+      return new URL(resultado.pagina).pathname.split('/').some(segmento =>
+        decodeURIComponent(segmento).toUpperCase() === alvo);
+    } catch { return false; }
+  }
+
+  async function buscarPorReferencia(referencia, descricao) {
+    const termos = ['"' + referencia + '"' + (descricao ? ' ' + descricao : ''), '"' + referencia + '"'];
+    for (const termo of new Set(termos)) {
+      const { resultados } = await buscarImagens(termo);
+      const exatos = resultados.filter(r => correspondeReferencia(r, referencia));
+      if (exatos.length) return exatos;
+    }
+    return [];
   }
 
   const lote = { rodando: false, parar: false, feitos: 0, total: 0 };
@@ -926,7 +961,7 @@
     }
     const n = codigosSemFoto().length;
     botao.hidden = n === 0;
-    botao.textContent = `Buscar fotos na internet (${n} sem foto)`;
+    botao.textContent = `Buscar fotos por Part Number (${n} sem foto)`;
   }
 
   $('#mat-buscar-web').addEventListener('click', async () => {
@@ -935,43 +970,47 @@
       return atualizarBotaoWeb();
     }
     const codigos = codigosSemFoto();
-    if (
-      !confirm(
-        `Buscar na internet uma foto pela descrição para ${codigos.length} materia${codigos.length > 1 ? 'is' : 'l'} sem foto?\n\n` +
-          'O site usa a primeira foto encontrada e tira o fundo. Ela é parecida com o material, mas pode não ser a peça exata: confira e troque quando precisar (no Editar dá para escolher entre várias).',
-      )
-    )
-      return;
+    if (!confirm(`Buscar fotos para ${codigos.length} códigos sem foto pelo Part Number de engenharia e descrição?\n\n` +
+      'Só serão cadastradas imagens com referência exata identificada no título ou na página de origem. Sem correspondência, o material ficará sem foto para revisão manual. Fotos existentes não serão alteradas. Imagens da internet são referências, não evidência da peça física.')) return;
     Object.assign(lote, { rodando: true, parar: false, feitos: 0, total: codigos.length });
-    let naoAchou = 0;
-    let erros = 0;
+    let naoAchou = 0, semReferencia = 0, jaTinhaFoto = 0, erros = 0;
     try {
-      for (const { codigo, descricao } of codigos) {
+      for (const { codigo, descricao, referencia } of codigos) {
         if (lote.parar) break;
         atualizarBotaoWeb();
         try {
-          const { resultados } = await buscarImagens(descricao);
-          let foto = null;
-          // Tenta as primeiras opções até uma baixar.
-          for (const resultado of resultados.slice(0, 3)) {
-            try {
-              foto = await salvarFotoInternet(codigo, await prepararFotoInternet(resultado));
-              break;
-            } catch (err) {
-              if (err.status === 401 || err.status === 409) throw err;
+          if (fotoDe(codigo)) jaTinhaFoto += 1;
+          else if (!referenciaValida(referencia)) semReferencia += 1;
+          else {
+            const resultados = await buscarPorReferencia(referencia, descricao);
+            if (lote.parar) break;
+            let foto = null;
+            for (const resultado of resultados.slice(0, 3)) {
+              if (lote.parar) break;
+              try {
+                const preparada = await prepararFotoInternet(resultado);
+                if (lote.parar) break;
+                preparada.credito = [preparada.credito, resultado.pagina].filter(Boolean).join(' · ');
+                foto = await salvarFotoInternet(codigo, preparada, { somenteSemFoto: true });
+                break;
+              } catch (err) {
+                if (err.status === 401 || err.status === 409 || err.status === 429) throw err;
+              }
             }
+            if (lote.parar && !foto) break;
+            if (foto) estado.fotosPorCodigo.set(codigo.toUpperCase(), foto);
+            else naoAchou += 1;
           }
-          if (foto) estado.fotosPorCodigo.set(codigo.toUpperCase(), foto);
-          else naoAchou += 1;
         } catch (err) {
-          if (err.status === 401 || err.status === 429) throw err;
-          erros += 1;
+          if (err.status === 401 || err.status === 429 || err.status === 502) throw err;
+          if (err.status === 409) jaTinhaFoto += 1;
+          else erros += 1;
         }
         lote.feitos += 1;
         if (lote.feitos % 5 === 0) renderTabela();
       }
-      const achou = lote.feitos - naoAchou - erros;
-      aviso(`${achou} foto(s) adicionada(s)${naoAchou ? `, ${naoAchou} sem resultado` : ''}${erros ? `, ${erros} com erro` : ''}.`, achou ? 'ok' : 'info');
+      const achou = lote.feitos - naoAchou - semReferencia - jaTinhaFoto - erros;
+      aviso(`${achou} foto(s) adicionada(s) · ${naoAchou} sem correspondência · ${semReferencia} sem referência válida ou conflitante · ${jaTinhaFoto} já com foto · ${erros} com erro.`, achou ? 'ok' : 'info');
     } catch (err) {
       aviso(err.message, 'erro');
     } finally {
@@ -1106,7 +1145,9 @@
   $('#mat-novo').addEventListener('click', () => abrirMaterial(null));
 
   $('#dlg-foto-web').addEventListener('click', async () => {
-    const termo = formMaterial.elements.descricao.value.trim() || formMaterial.elements.codigo.value.trim();
+    const ref = formMaterial.elements.referencia.value.trim();
+    const nome = formMaterial.elements.descricao.value.trim();
+    const termo = (ref ? '"' + ref + '" ' + nome : nome || formMaterial.elements.codigo.value.trim()).trim();
     const escolhida = await escolherFotoInternet(termo);
     if (!escolhida) return;
     material.fotoWeb = escolhida;
