@@ -229,18 +229,19 @@ async function fotoDoCodigo(db, codigo) {
   return f ? { codigo: f.codigo, foto: linhaParaFoto(f) } : null;
 }
 
-async function salvarFoto(db, codigo, bytes, tipo, origem, credito = '') {
+async function salvarFoto(db, codigo, bytes, tipo, origem, credito = '', somenteSemFoto = false) {
   const agora = new Date().toISOString();
   const item = await db.prepare('SELECT codigo FROM itens WHERE upper(codigo) = ? LIMIT 1').bind(codigo.toUpperCase()).first();
   const arquivo = await nomeArquivoFoto(codigo, tipo.ext);
-  await db
+  const conflito = somenteSemFoto ? 'DO NOTHING' : 'DO UPDATE SET codigo = excluded.codigo, arquivo = excluded.arquivo, tipo = excluded.tipo, dados = excluded.dados, atualizado_em = excluded.atualizado_em, origem = excluded.origem, credito = excluded.credito';
+  const resultado = await db
     .prepare(
       `INSERT INTO fotos (codigo_chave, codigo, arquivo, tipo, dados, atualizado_em, origem, credito) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(codigo_chave) DO UPDATE SET codigo = excluded.codigo, arquivo = excluded.arquivo, tipo = excluded.tipo,
-         dados = excluded.dados, atualizado_em = excluded.atualizado_em, origem = excluded.origem, credito = excluded.credito`,
+       ON CONFLICT(codigo_chave) ${conflito}`,
     )
     .bind(codigo.toUpperCase(), item?.codigo || codigo, arquivo, tipo.tipo, bytes, agora, origem, credito)
     .run();
+  if (somenteSemFoto && resultado.meta?.changes === 0) throw new ErroHttp(409, 'Este material já tem foto. A existente foi preservada.');
   return { arquivo, atualizadoEm: agora, origem, credito };
 }
 
@@ -663,7 +664,8 @@ async function rotaApi(request, env, url) {
         credito = '';
       }
     }
-    return json(await salvarFoto(db, codigo, corpo, tipo, origem, credito));
+    const somenteSemFoto = origem === 'internet' && request.headers.get('x-somente-sem-foto') === '1';
+    return json(await salvarFoto(db, codigo, corpo, tipo, origem, credito, somenteSemFoto));
   }
 
   // Busca fotos na internet pela descrição (só consulta, não salva nada).
