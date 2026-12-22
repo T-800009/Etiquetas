@@ -114,7 +114,22 @@
 .etq-destaque { padding: 0; gap: 0; }
 .etq-destaque .etq-info { padding: calc(var(--f) * 0.05) calc(var(--f) * 0.07); }
 .etq-destaque .etq-topo { min-height: calc(var(--f) * 0.2); align-items: center; }
-.etq-destaque .etq-logo { height: calc(var(--f) * 0.2 * var(--t-logo, 1)); width: calc(var(--f) * 0.62 * var(--t-logo, 1)); }
+.etq-destaque .etq-topo { height: calc(var(--f) * 0.18); min-height: 0; }
+/* Logo com tamanho de caixa fixo: aumentar o logo não empurra o texto para baixo.
+   O "Build Your Dreams" de baixo fica de fora, para o símbolo BYD ocupar a altura toda. */
+.etq-destaque .etq-logo {
+  height: calc(var(--f) * 0.18);
+  width: calc(var(--f) * 0.92);
+  max-width: 72%;
+  transform: scale(var(--t-logo, 1));
+  transform-origin: left center;
+}
+.etq-destaque .etq-logo-cor {
+  -webkit-mask-size: auto 158%;
+  mask-size: auto 158%;
+  -webkit-mask-position: left 3%;
+  mask-position: left 3%;
+}
 .etq-destaque .etq-logo-cor { background: #ff1e3c; }
 .etq-destaque .etq-projeto { font-weight: 700; font-size: calc(var(--f) * 0.11 * var(--fg, 1) * var(--t-projeto, 1) * var(--s, 1)); }
 .etq-destaque .etq-codigo,
