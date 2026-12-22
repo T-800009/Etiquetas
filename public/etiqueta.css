@@ -110,6 +110,43 @@
   overflow: hidden;
 }
 
+/* Visual 2026: logo vermelho, letras maiores e bloco preto com o endereço. */
+.etq-destaque { padding: 0; gap: 0; }
+.etq-destaque .etq-info { padding: calc(var(--f) * 0.05) calc(var(--f) * 0.07); }
+.etq-destaque .etq-topo { min-height: calc(var(--f) * 0.2); align-items: center; }
+.etq-destaque .etq-logo { height: calc(var(--f) * 0.2 * var(--t-logo, 1)); width: calc(var(--f) * 0.62 * var(--t-logo, 1)); }
+.etq-destaque .etq-logo-cor { background: #ff1e3c; }
+.etq-destaque .etq-projeto { font-weight: 700; font-size: calc(var(--f) * 0.11 * var(--fg, 1) * var(--t-projeto, 1) * var(--s, 1)); }
+.etq-destaque .etq-codigo,
+.etq-destaque .etq-ref,
+.etq-destaque .etq-bom { text-align: left; }
+.etq-destaque .etq-codigo { font-size: calc(var(--f) * 0.2 * var(--fg, 1) * var(--t-codigo, 1) * var(--s, 1)); letter-spacing: 0.02em; line-height: 1; }
+.etq-destaque .etq-ref { font-size: calc(var(--f) * 0.115 * var(--fg, 1) * var(--t-referencia, 1) * var(--s, 1)); font-weight: 600; }
+.etq-destaque .etq-bom { font-size: calc(var(--f) * 0.1 * var(--fg, 1) * var(--t-bom, 1) * var(--s, 1)); }
+.etq-destaque .etq-desc { font-size: calc(var(--f) * 0.1 * var(--fg, 1) * var(--t-descricao, 1) * var(--s, 1)); }
+.etq-bloco {
+  flex: 0 0 34%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--f) * 0.02);
+  padding: 0 calc(var(--f) * 0.04);
+  background: #111;
+  color: #fff;
+  border-left: calc(var(--f) * 0.035) solid #ff1e3c;
+  text-align: center;
+}
+.etq-posto { font-size: calc(var(--f) * 0.095 * var(--fg, 1)); font-weight: 700; letter-spacing: 0.06em; color: #c9c9c9; white-space: nowrap; }
+.etq-destaque .etq-end { color: #fff; max-width: 100%; font-size: calc(var(--f) * 0.13 * var(--fg, 1) * var(--t-endereco, 1) * var(--s, 1)); }
+.etq-end-fim { color: #ff1e3c; font-weight: 700; line-height: 1; font-size: calc(var(--f) * 0.3 * var(--fg, 1) * var(--t-endereco, 1)); white-space: nowrap; }
+/* Brilho neon só na tela; no papel o vermelho sai sólido. */
+@media screen {
+  .etq-logo-neon { filter: drop-shadow(0 0 0.35mm rgba(255, 30, 60, 0.9)) drop-shadow(0 0 1.2mm rgba(255, 30, 60, 0.55)); }
+  .etq-end-fim { text-shadow: 0 0 0.8mm rgba(255, 30, 60, 0.7); }
+}
+
 /* Área invisível usada para medir e ajustar o tamanho do texto. */
 .medidor {
   position: absolute;

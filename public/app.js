@@ -12,6 +12,8 @@
     grande: { largura: 100, altura: 50 },
   };
   const LAYOUT_PADRAO = {
+    // 'destaque' = 2026: logo vermelho, letras maiores e bloco preto com o endereço; 'classico' = modelo da planilha
+    estilo: 'destaque',
     modelo: 'padrao',
     papel: 'A4',
     orientacao: 'paisagem',
@@ -511,9 +513,41 @@
     el.style.setProperty('--linhas-descricao', Math.min(3, Math.max(1, Number(l.linhasDescricao) || 2)));
   }
 
+  // Endereço com o último trecho em destaque: "00.PALLET.02" -> "00.PALLET." + "02"
+  function partesEndereco(endereco) {
+    const texto = String(endereco || '');
+    const corte = Math.max(texto.lastIndexOf('.'), texto.lastIndexOf('-'));
+    return corte > 0 && corte < texto.length - 1 ? [texto.slice(0, corte + 1), texto.slice(corte + 1)] : ['', texto];
+  }
+
+  function htmlEtiquetaDestaque(item, s) {
+    const l = estado.layout;
+    const [inicio, fim] = partesEndereco(item.endereco);
+    const posto = item.posto === '½' ? 'POSTO 0/MEIO' : item.posto !== undefined && item.posto !== '' ? `POSTO ${esc(item.posto)}` : '';
+    const topo =
+      l.verLogo || l.verProjeto
+        ? `<div class="etq-topo">${l.verLogo ? '<span class="etq-logo etq-logo-cor etq-logo-neon" role="img" aria-label="Logo"></span>' : '<span></span>'}${l.verProjeto ? `<span class="etq-projeto"${s('projeto')}>${esc(item.projeto)}</span>` : ''}</div>`
+        : '';
+    const bloco =
+      l.verEndereco && item.endereco
+        ? `<div class="etq-bloco">${posto ? `<span class="etq-posto">${posto}</span>` : ''}<span class="etq-end"${s('endereco')}>${esc(inicio)}</span><span class="etq-end-fim">${esc(fim)}</span></div>`
+        : '';
+    return `<div class="etq etq-destaque${bloco ? '' : ' sem-bloco'}">
+      <div class="etq-info">
+        ${topo}
+        <div class="etq-codigo"${s('codigo')}>${esc(item.codigo)}</div>
+        ${l.verReferencia && item.referencia ? `<div class="etq-ref"${s('referencia')}>${esc(item.referencia)}</div>` : ''}
+        ${l.verBom && item.bom ? `<div class="etq-bom"${s('bom')}>${esc(item.bom)}</div>` : ''}
+        ${l.verDescricao ? `<div class="etq-rodape"><span class="etq-desc"${s('descricao')}>${esc(item.descricao)}</span></div>` : ''}
+      </div>
+      ${bloco}
+    </div>`;
+  }
+
   function htmlEtiqueta(item, { escalas = {}, classes = '' } = {}) {
     const l = estado.layout;
     const s = (k) => (escalas[k] && escalas[k] < 1 ? ` style="--s:${escalas[k]}"` : '');
+    if (l.estilo === 'destaque') return htmlEtiquetaDestaque(item, s).replace('<div class="etq etq-destaque', `<div class="etq${classes} etq-destaque`);
     const topo =
       l.verLogo || l.verProjeto
         ? `<div class="etq-topo">${l.verLogo ? (l.logoOriginal ? `<img class="etq-logo" src="${esc(estado.config.logo)}" alt="">` : '<span class="etq-logo etq-logo-cor" role="img" aria-label="Logo"></span>') : '<span></span>'}${l.verProjeto ? `<span class="etq-projeto"${s('projeto')}>${esc(item.projeto)}</span>` : ''}</div>`
@@ -545,7 +579,7 @@
 
   function medirEscalas(itens, g) {
     const l = estado.layout;
-    const chaveLayout = [g.w, g.h, estado.config.logo, l.linhasDescricao, ...Object.keys(TAMANHOS).map((k) => l[k]), ...Object.keys(l).filter((k) => k.startsWith('ver')).map((k) => l[k])].join('|');
+    const chaveLayout = [g.w, g.h, estado.config.logo, l.estilo, l.linhasDescricao, ...Object.keys(TAMANHOS).map((k) => l[k]), ...Object.keys(l).filter((k) => k.startsWith('ver')).map((k) => l[k])].join('|');
     const chave = (i) => `${chaveLayout}|${i.codigo}|${i.referencia}|${i.bom}|${i.descricao}|${i.endereco}|${i.projeto}`;
     const faltando = itens.filter((i) => !cacheEscalas.has(chave(i)));
     if (faltando.length) {
