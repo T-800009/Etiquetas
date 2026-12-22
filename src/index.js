@@ -543,6 +543,29 @@ function configPublica(config, env) {
   };
 }
 
+// Seleção de impressão compartilhada entre aparelhos (celular escolhe, PC imprime).
+const MAX_SELECAO = 5000;
+function lerSelecao(config) {
+  const s = config.selecao;
+  return s && Array.isArray(s.itens) ? s : { itens: [], versao: 0, aparelho: '' };
+}
+function validarSelecao(corpo) {
+  if (!corpo || !Array.isArray(corpo.itens)) throw new ErroHttp(400, 'Envie a lista de etiquetas selecionadas.');
+  if (corpo.itens.length > MAX_SELECAO) throw new ErroHttp(413, `No máximo ${MAX_SELECAO} etiquetas selecionadas.`);
+  const vistos = new Set();
+  const itens = [];
+  for (const par of corpo.itens) {
+    if (!Array.isArray(par) || par.length !== 2) throw new ErroHttp(400, 'Seleção inválida.');
+    const id = String(par[0] ?? '').slice(0, 300);
+    const copias = Math.round(Number(par[1]));
+    if (!id || vistos.has(id)) continue;
+    if (!Number.isFinite(copias) || copias < 1 || copias > 999) throw new ErroHttp(400, 'Quantidade de cópias deve ser de 1 a 999.');
+    vistos.add(id);
+    itens.push([id, copias]);
+  }
+  return { itens, aparelho: String(corpo.aparelho || '').slice(0, 64) };
+}
+
 async function rotaApi(request, env, url) {
   const db = env.DB;
   const partes = url.pathname.split('/').filter(Boolean).map(decodeURIComponent); // ['api', ...]
@@ -550,6 +573,14 @@ async function rotaApi(request, env, url) {
   const metodo = request.method;
   const config = await lerConfig(db);
   const agora = new Date().toISOString();
+
+  if (recurso === 'selecao' && !id && metodo === 'GET') return json(lerSelecao(config));
+  if (recurso === 'selecao' && !id && metodo === 'PUT') {
+    const { itens, aparelho } = validarSelecao(await lerJson(request));
+    const selecao = { itens, aparelho, versao: Math.max(Date.now(), lerSelecao(config).versao + 1), em: agora };
+    await gravarConfig(db, 'selecao', selecao);
+    return json(selecao);
+  }
 
   if (recurso === 'itens' && !id && metodo === 'GET') {
     const [itens, fotos] = await Promise.all([todosItens(db), mapaFotos(db)]);

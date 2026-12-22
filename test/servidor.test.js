@@ -332,3 +332,20 @@ test('edição de endereço fica restrita ao projeto e ao posto e resiste à rei
   await chamar('DELETE', '/api/postos/' + projeto);
   await chamar('DELETE', '/api/postos/OUTRO-TESTE');
 });
+
+test('seleção de impressão é compartilhada entre aparelhos', async () => {
+  const vazia = await chamar('GET', '/api/selecao');
+  assert.equal(vazia.status, 200);
+  assert.ok(Array.isArray(vazia.dados.itens));
+  const salva = await chamar('PUT', '/api/selecao', { json: { itens: [['a', 3], ['b', 1], ['a', 9]], aparelho: 'celular' } });
+  assert.equal(salva.status, 200);
+  assert.deepEqual(salva.dados.itens, [['a', 3], ['b', 1]]);
+  const lida = await chamar('GET', '/api/selecao');
+  assert.deepEqual(lida.dados.itens, [['a', 3], ['b', 1]]);
+  assert.equal(lida.dados.aparelho, 'celular');
+  assert.ok(lida.dados.versao >= salva.dados.versao);
+  const outra = await chamar('PUT', '/api/selecao', { json: { itens: [], aparelho: 'pc' } });
+  assert.ok(outra.dados.versao > salva.dados.versao);
+  assert.equal((await chamar('PUT', '/api/selecao', { json: { itens: [['a', 0]] } })).status, 400);
+  assert.equal((await chamar('PUT', '/api/selecao', { json: {} })).status, 400);
+});

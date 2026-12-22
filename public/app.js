@@ -293,6 +293,7 @@
     atualizarItemLista(id);
     atualizarContador();
     agendarFolhas();
+    Sincronia.mudou();
   }
 
   const ul = $('#imp-lista');
@@ -313,6 +314,7 @@
       estado.selecao.set(id, novo);
       $('.qtd input', li).value = novo;
       agendarFolhas();
+      Sincronia.mudou();
       return;
     }
     if (e.target.closest('.qtd')) return;
@@ -326,6 +328,7 @@
     e.target.value = valor;
     estado.selecao.set(id, valor);
     agendarFolhas();
+    Sincronia.mudou();
   });
 
   let amostra = null;
@@ -456,11 +459,13 @@
     for (const item of itensDaLista()) if (!estado.selecao.has(item.id)) estado.selecao.set(item.id, copias);
     renderLista();
     agendarFolhas();
+    Sincronia.mudou();
   });
   $('#imp-limpar').addEventListener('click', () => {
     estado.selecao.clear();
     renderLista();
     agendarFolhas();
+    Sincronia.mudou();
   });
 
   // ---------------------------------------------------------------------------
@@ -1436,6 +1441,100 @@
   });
 
   // ---------------------------------------------------------------------------
+  // Seleção compartilhada: o que é marcado num aparelho (ex.: celular na linha)
+  // aparece marcado nos outros (ex.: PC da impressora), com as quantidades.
+  // ---------------------------------------------------------------------------
+  const Sincronia = (() => {
+    const CHAVE_APARELHO = 'etiquetas:aparelho';
+    let aparelho = lerLocal(CHAVE_APARELHO, '');
+    if (!aparelho) {
+      aparelho = Math.random().toString(36).slice(2, 12);
+      gravarLocal(CHAVE_APARELHO, aparelho);
+    }
+    let versao = 0;
+    let pronto = false;
+    let pendente = false;
+    let enviando = false;
+    let timer = null;
+    const hora = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const status = (texto, erro = false) => {
+      const el = $('#imp-sync');
+      if (!el) return;
+      el.textContent = texto;
+      el.classList.toggle('erro', erro);
+    };
+
+    function mudou() {
+      if (!pronto) return;
+      pendente = true;
+      clearTimeout(timer);
+      timer = setTimeout(enviar, 500);
+      status('Salvando seleção…');
+    }
+
+    async function enviar() {
+      if (enviando) {
+        timer = setTimeout(enviar, 300);
+        return;
+      }
+      enviando = true;
+      pendente = false;
+      try {
+        const r = await api('PUT', '/api/selecao', { itens: [...estado.selecao], aparelho });
+        versao = r.versao;
+        status(`Seleção salva às ${hora()} · aparece nos outros aparelhos`);
+      } catch {
+        pendente = true;
+        status('Sem conexão: a seleção ainda não foi para os outros aparelhos', true);
+        clearTimeout(timer);
+        timer = setTimeout(enviar, 5000);
+      } finally {
+        enviando = false;
+      }
+    }
+
+    function aplicar(r) {
+      const ul = $('#imp-lista');
+      const rolagem = ul.scrollTop;
+      estado.selecao = new Map(r.itens.filter(([id]) => estado.catalogo.todos.has(id)));
+      renderLista();
+      ul.scrollTop = rolagem;
+      agendarFolhas();
+      if (r.aparelho && r.aparelho !== aparelho) status(`Seleção atualizada por outro aparelho às ${hora()}`);
+    }
+
+    async function buscar() {
+      if (!pronto || pendente || enviando || document.hidden) return;
+      try {
+        const r = await api('GET', '/api/selecao');
+        if (r.versao > versao && !pendente && !enviando) {
+          versao = r.versao;
+          aplicar(r);
+        }
+      } catch {
+        /* sem rede: tenta de novo no próximo ciclo */
+      }
+    }
+
+    async function iniciar() {
+      try {
+        const r = await api('GET', '/api/selecao');
+        versao = r.versao || 0;
+        if (r.itens.length && !estado.selecao.size) aplicar(r);
+        status(r.itens.length ? 'Seleção compartilhada entre aparelhos' : '');
+      } catch {
+        status('Seleção só neste aparelho (sem conexão)', true);
+      }
+      pronto = true;
+      setInterval(buscar, 4000);
+      document.addEventListener('visibilitychange', buscar);
+      window.addEventListener('focus', buscar);
+    }
+
+    return { mudou, iniciar };
+  })();
+
+  // ---------------------------------------------------------------------------
   // Início
   // ---------------------------------------------------------------------------
 
@@ -1458,5 +1557,7 @@
   });
   preencherLayout();
   mostrarAba(location.hash.slice(1));
-  carregar().catch((err) => aviso(`Não foi possível carregar os dados: ${err.message}`, 'erro'));
+  carregar()
+    .then(() => Sincronia.iniciar())
+    .catch((err) => aviso(`Não foi possível carregar os dados: ${err.message}`, 'erro'));
 })();
